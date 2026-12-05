@@ -675,7 +675,6 @@ const release = () => tween(300, t => {
 
 // mã nhị phân rời ma trận, đổi thành chữ trên đường bay về tên
 function fly(letter, slot, duration) {
-  sfx.send();
   const r = matrix.getBoundingClientRect(), p = at(letter), b = slot.getBoundingClientRect();
   const size = parseFloat(getComputedStyle(slot).fontSize);
   const code = letter.charCodeAt(0).toString(2).padStart(8, "0");
