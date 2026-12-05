@@ -1,0 +1,1898 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dat Nguyen — Portfolio</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0b0c0f; --foreground:#f4f4f5; --muted:#9b9ca4; --line:#ffffff17;
+  --accent:#ffb454; /* màu nhấn: đổi ở đây */
+  --font:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif; /* font chữ: đổi ở đây */
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--foreground);font-family:var(--font);-webkit-font-smoothing:antialiased;overflow-x:clip} /* clip, không dùng hidden: hidden làm .pin tuột khi khoá cuộn */
+html{scroll-behavior:smooth}
+html.locked{overflow:hidden} /* khoá cuộn trong lúc intro chạy */
+.intro{position:relative;z-index:1;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+
+/* Ma trận nhị phân vẽ bằng WebGL, hiệu ứng thấu kính nằm trong shader */
+.matrix{position:fixed;inset:0;z-index:0;pointer-events:none;transition:opacity .8s}
+.matrix canvas{display:block;width:100%;height:100%}
+html.ready .matrix{opacity:.45}
+html.ready.hovering .matrix{opacity:.7}
+
+.stage{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;width:100%}
+
+/* Dòng tên: 9 chỗ có sẵn từ đầu */
+h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:clamp(48px,10.5vw,120px);font-weight:700;line-height:1.08}
+.word{display:flex}
+.slot{display:block;line-height:1;margin:.04em 0;visibility:hidden}
+.slot.in{visibility:visible}
+.fly{position:fixed;left:0;top:0;z-index:5;line-height:1;font-weight:700;pointer-events:none;will-change:transform}
+
+.fly span{display:block;text-align:center}
+.fly .bits{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:600 .2em/1.25 var(--mono);white-space:pre}
+
+/* Phần kết: nằm trong luồng và chiếm chỗ sẵn, tên không bị đẩy khi nó hiện ra */
+.stage::before{content:"";position:absolute;z-index:-1;inset:-80px -24px;background:radial-gradient(closest-side,var(--bg) 35%,transparent);opacity:0;transition:opacity .8s}
+.done .stage::before{opacity:1}
+.stage{isolation:isolate}
+.outro{display:flex;flex-direction:column;align-items:center;width:100%;max-width:720px;visibility:hidden}
+.outro>*{opacity:0;transform:translateY(12px);transition:opacity .6s var(--d),transform .6s var(--d)}
+.done .outro{visibility:visible}
+.done .outro>*{opacity:1;transform:none}
+.role{--d:0s;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:14px;margin-top:20px;font:600 clamp(18px,2.6vw,24px)/1.4 var(--mono)}
+.role i{width:8px;height:8px;background:var(--accent);transform:rotate(45deg);font-style:normal}
+/* dòng nhắc cuộn xuống */
+.cue{--d:.35s;display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:64px;font:14px/1.6 var(--mono);color:var(--muted)}
+.cue i{width:9px;height:9px;border:solid var(--accent);border-width:0 1px 1px 0;transform:rotate(45deg);animation:nudge 1.6s ease-in-out infinite}
+@keyframes nudge{50%{translate:0 6px}}
+@media (prefers-reduced-motion:reduce){.cue i{animation:none}}
+
+/* Phần cuộn xuống: nội dung đang là chỗ điền */
+.section{position:relative;z-index:1;max-width:960px;margin:0 auto;padding:96px 20px;scroll-margin-top:0}
+.section h2{font-size:32px;line-height:1.2;margin-bottom:24px}
+.section>p{color:var(--muted);font-size:17px;line-height:1.65;max-width:60ch}
+/* About: số liệu đếm lên, thẻ kỹ năng có đèn rọi theo chuột, hiện dần khi cuộn tới */
+.about{max-width:1000px}
+.about::before{content:"";position:absolute;z-index:-1;inset:0 calc(50% - 50vw);background:linear-gradient(transparent,var(--bg) 120px)}
+.about .lead{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:48px;align-items:start}
+.about .lead p{color:var(--muted);font-size:17px;line-height:1.7;max-width:60ch}
+.stats{display:grid;gap:24px}
+.stats div{display:flex;flex-direction:column-reverse;gap:8px;border-left:1px solid var(--line);padding-left:24px}
+.stats dd{font:600 clamp(36px,5vw,52px)/1 var(--mono);color:var(--accent);font-variant-numeric:tabular-nums}
+.stats dt{font-size:14px;line-height:1.5;color:var(--muted)}
+/* đồ thị kỹ năng: gốc → nhóm → lá, duyệt bằng BFS hoặc DFS */
+.graph{margin-top:56px;font-family:var(--mono)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.bar[hidden],.trace[hidden]{display:none}
+.bar button{min-width:64px;height:40px;padding:0 14px;background:none;border:1px solid var(--line);border-radius:8px;color:var(--muted);font:13px/1 var(--mono);cursor:pointer}
+.bar button:hover{color:var(--foreground)}
+.bar button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.trace{font-size:12px;line-height:20px;color:var(--muted);margin-bottom:24px}
+.trace div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trace b{font-weight:400;color:var(--accent)}
+.graph ul{list-style:none}
+.n{display:inline-flex;align-items:center;min-height:30px;padding:4px 10px;border:1px solid #ffffff2e;border-radius:6px;background:var(--bg);
+  font-size:13px;line-height:1.4;color:var(--foreground);transition:color .2s,border-color .2s,background-color .2s,box-shadow .2s}
+.n.todo{color:var(--muted);border-color:var(--line)}
+.n.queued{color:var(--accent);border:1px dashed var(--accent)}
+.n.now{color:var(--bg);background:var(--accent);border-color:var(--accent);box-shadow:0 0 14px var(--accent)}
+.n.path{color:var(--accent);border-color:var(--accent)}
+.branches{margin-left:12px}
+.branches>li{position:relative;display:grid;grid-template-columns:190px minmax(0,1fr);align-items:start;padding:12px 0 0 28px}
+.branches>li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid #ffffff2e}
+.branches>li:last-child::before{bottom:auto;height:27px}
+.branches>li::after{content:"";position:absolute;left:0;top:27px;width:28px;border-top:1px solid #ffffff2e}
+.branches>li>.n{justify-self:start;font-weight:600}
+.leaves{position:relative;display:flex;flex-wrap:wrap;gap:8px;padding-left:24px}
+.leaves::before{content:"";position:absolute;left:0;top:15px;width:24px;border-top:1px solid #ffffff2e}
+.contact{display:flex;flex-wrap:wrap;gap:12px;margin-top:40px}
+.contact a{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:10px;background:#111216;
+  color:var(--foreground);font:14px/1.4 var(--mono);text-decoration:none;overflow-wrap:anywhere;transition:border-color .2s,color .2s}
+.contact a:hover{border-color:var(--accent);color:var(--accent)}
+.contact a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.rise{opacity:0;transform:translateY(20px)}
+.rise.in{opacity:1;transform:none;transition:opacity .6s var(--delay,0s),transform .6s var(--delay,0s)}
+/* Projects: mảng xếp dọc, không khung. Khối ghim lại, thanh cuộn là con trỏ */
+.work{position:relative;z-index:1}
+.pin{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,3fr);gap:48px;
+  max-width:1280px;margin:0 auto;padding:0 clamp(20px,3vw,40px);align-items:center}
+.pin::before{content:"";position:absolute;z-index:-1;inset:0 calc(50% - 50vw);background:radial-gradient(75% 65% at 50% 50%,var(--bg) 45%,transparent 100%)}
+.pin h2{font-size:32px;line-height:1.2;margin-bottom:20px}
+.clock{display:flex;font:600 clamp(36px,6vw,64px)/1 var(--mono);color:var(--accent)}
+.clock .digit{height:1em;width:1ch;overflow:hidden}
+.clock .strip{display:block;transition:transform .22s cubic-bezier(.2,.7,.2,1)}
+.clock .strip i{display:block;height:1em;font-style:normal}
+.clock .sep{color:var(--muted)}
+/* mốc liền trước và liền sau: mờ, bấm để nhảy tới; hết mốc thì vẫn giữ chỗ để đồng hồ không xê dịch */
+.when{display:flex;align-items:center;gap:10px;width:max-content;min-height:48px;padding:0;background:none;border:0;border-radius:6px;color:var(--foreground);
+  font:600 clamp(22px,3vw,30px)/1 var(--mono);font-variant-numeric:tabular-nums;opacity:.35;cursor:pointer;transition:opacity .2s,color .2s}
+.when small{font-size:12px;font-weight:400}
+.when:hover,.when:focus-visible{opacity:1;color:var(--accent)}
+.when:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.when.none{visibility:hidden}
+.pointer{margin-top:8px;font:12px/1 var(--mono);color:var(--muted)}
+.array{position:relative;height:100%;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 94%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 94%,transparent)}
+.array::before{content:"";position:absolute;left:7px;top:0;bottom:0;width:1px;background:var(--line);opacity:var(--rail,1)}
+.track{list-style:none;position:absolute;inset:0}
+.track>li{position:absolute;left:0;right:0;top:13%;margin-top:-28px;transform-origin:left 28px;will-change:transform}
+.track>li>button{position:relative;display:block;width:100%;text-align:left;padding:6px 0 6px 40px;background:none;border:0;cursor:pointer;color:var(--foreground);font-family:var(--font)}
+.track>li>button::before{content:"";position:absolute;left:3px;top:20px;width:9px;height:9px;background:var(--bg);border:1px solid var(--muted);transform:rotate(45deg)}
+.track>li.on>button::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 14px var(--accent)}
+.track small{display:block;font:12px/1.4 var(--mono);color:var(--muted)}
+.track li.on small{color:var(--accent)}
+.track strong{display:block;font-size:22px;line-height:1.3;margin-top:4px}
+.track .more{display:block;max-width:68ch;margin-top:8px;color:var(--muted);font-size:15px;line-height:1.5;opacity:0;transition:opacity .3s}
+.track li.on .more{opacity:1}
+.track>li>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* mô phỏng thuật toán nằm ngay dưới tên và mô tả của dự án đang trỏ */
+.col{position:relative;height:100%;min-height:0;min-width:0}
+.demo{margin:4px 0 0 40px;opacity:var(--o,0);display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto auto auto auto;column-gap:32px;align-content:start}
+.demo>*{grid-column:1;min-width:0}
+.demo>.demo-title,.demo>.demo-note{grid-column:1/-1}
+.demo canvas{margin-top:12px!important;max-width:100%!important;height:min(var(--tall),var(--anim-max,var(--tall)))!important}
+.demo>.steps{grid-column:2;grid-row:3/5;margin-top:12px}
+.demo>.back{justify-self:start}
+/* các bước của thuật toán: bước đang chạy thì sáng */
+.steps{list-style:none;counter-reset:step;margin-top:16px;max-width:60ch}
+.steps li{counter-increment:step;display:grid;grid-template-columns:24px minmax(0,1fr);padding:6px 0 6px 10px;border-left:2px solid var(--line);font-size:13px;line-height:1.55;color:var(--muted)}
+.steps li::before{content:counter(step);font-family:var(--mono)}
+.steps li.now{border-left-color:var(--accent);color:var(--foreground)}
+.steps li.now::before{color:var(--accent)}
+@media (max-width:1080px){
+  .demo{grid-template-columns:minmax(0,1fr)}
+  .demo>.steps{grid-column:1;grid-row:auto;margin-top:0}
+  .demo .steps li:not(.now){display:none}
+}
+.demo .back{padding:8px 0}
+.demo-title{font:13px/1.5 var(--mono);color:var(--accent)}
+.demo-note{font:12px/1.5 var(--mono);color:var(--muted)}
+
+/* Chi tiết dự án: màn riêng, cây bên trái, nội dung nút đang chọn bên phải */
+.detail{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:24px}
+.detail[hidden]{display:none}
+.detail-in{max-width:960px;margin:0 auto;padding:24px 0 64px}
+.back{background:none;border:0;color:var(--muted);font:14px/1 var(--mono);cursor:pointer;padding:12px 0}
+.back:hover{color:var(--foreground)}
+.back:focus-visible,.tree button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.detail h2{font-size:clamp(28px,5vw,44px);line-height:1.2;margin:24px 0 8px}
+.detail time{font:13px/1 var(--mono);color:var(--accent)}
+.detail-grid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:48px;margin-top:40px;align-items:start}
+.tree,.tree ul{list-style:none}
+.tree ul{margin-left:7px}
+.tree ul li{position:relative;padding-left:22px}
+.tree ul li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid #ffffff2e}
+.tree ul li:last-child::before{bottom:auto;height:20px}
+.tree ul li::after{content:"";position:absolute;left:0;top:20px;width:16px;border-top:1px solid #ffffff2e}
+.tree button{display:block;height:40px;padding:0 6px;background:none;border:0;color:var(--muted);font:14px/40px var(--mono);cursor:pointer;white-space:nowrap}
+.tree button:hover{color:var(--foreground)}
+.tree button.on-path{color:var(--foreground)}
+.tree button[aria-current]{color:var(--accent)}
+.tree li{animation:grow .35s both}
+@keyframes grow{from{opacity:0;transform:translateX(-10px)}}
+.node{border-top:1px solid var(--line);padding:20px 0 56px;scroll-margin-top:24px}
+/* cây hiện đủ ngay từ đầu; nội dung cuộn tới đâu mới hiện */
+.node{opacity:0;transform:translateY(16px);transition:opacity .5s,transform .5s}
+.node.seen{opacity:1;transform:none}
+.tree li{animation:none!important}
+.tree-nav{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow:auto}
+#node .node:last-child{padding-bottom:0}
+.node .path{font:12px/1.4 var(--mono);color:var(--muted)}
+.node h3{font-size:24px;line-height:1.3;margin:12px 0}
+.node p{color:var(--muted);font-size:16px;line-height:1.7;max-width:60ch}
+/* Sơ đồ luồng: các lớp nối dọc, chấm sáng là request đi xuống rồi response quay lên */
+.flow{--row:64px;position:relative;list-style:none;margin-top:32px}
+.flow li{position:relative;height:var(--row);display:flex;align-items:center;gap:16px;padding-left:36px;font:15px/1 var(--mono);color:var(--muted)}
+.flow li::before{content:"";position:absolute;left:3px;top:calc(50% - 4px);width:9px;height:9px;background:var(--bg);border:1px solid var(--muted);transform:rotate(45deg)}
+.flow li:not(.packet):not(:nth-last-child(1 of :not(.packet)))::after{content:"";position:absolute;left:7px;top:calc(50% + 9px);height:calc(var(--row) - 18px);border-left:1px solid #ffffff2e}
+.flow li.here{color:var(--accent)}
+.flow li.here::before{background:var(--accent);border-color:var(--accent)}
+.flow small{font-size:12px;color:var(--muted)}
+.flow li.packet::before{content:none}
+.flow li.packet{position:absolute;left:4px;top:calc(var(--row) / 2 - 4px);width:8px;height:8px;padding:0;border-radius:50%;background:var(--accent);box-shadow:0 0 12px 3px var(--accent)}
+.sound{position:fixed;top:12px;right:12px;z-index:30;min-height:44px;padding:0 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--muted);font:13px/1 var(--mono);cursor:pointer}
+.sound:hover{color:var(--foreground)}
+.sound[aria-pressed="true"]{color:var(--accent)}
+.sound:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* màn chờ: pipeline khởi động; một cú bấm để trình duyệt cho phát tiếng trước khi intro chạy */
+.gate{position:fixed;inset:0;z-index:35;display:flex;overflow:auto;padding:24px 16px calc(24px + 14vh);background:#0b0c0fe6;transition:opacity .25s}
+.gate[hidden]{display:none}
+.gate.leave{opacity:0;pointer-events:none}
+.console{width:100%;max-width:760px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-family:var(--mono)}
+.pipe{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;margin:0 0 20px}
+.pipe li{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px}
+.pipe i{position:relative;z-index:1;width:18px;height:18px;margin-bottom:6px;background:var(--bg);border:1px solid var(--muted);transform:rotate(45deg);transition:background .3s,border-color .3s,box-shadow .3s}
+.pipe b{font-size:13px;font-weight:600;line-height:1.35;opacity:.25;transition:opacity .3s}
+.pipe li.done b{opacity:1}
+.pipe small{font-size:11px;color:var(--muted)}
+/* đường nối tới nút kế, tô đầy theo tiến độ tải */
+.pipe li:not(:last-child)::before{content:"";position:absolute;top:8px;left:calc(50% + 16px);width:calc(100% - 32px);height:1px}
+.pipe li:not(:last-child)::before{background:linear-gradient(var(--accent),var(--accent)) no-repeat #ffffff2e;background-size:0 100%;transition:background-size .25s linear}
+.pipe li:has(+ li.done)::before{background-size:100% 100%}
+.pipe li.done i{background:var(--accent);border-color:var(--accent);box-shadow:0 0 14px 2px #ffb45480}
+.status{display:grid;font-size:12px;line-height:1.5;color:var(--muted)}
+.status span{grid-area:1/1}
+.status .ok{color:var(--accent);visibility:hidden}
+.gate.loaded .status .wait{visibility:hidden}
+.gate.loaded .status .ok{visibility:visible}
+/* chưa tải xong thì chưa bấm vào được */
+.gate:not(.loaded) button{visibility:hidden}
+.gate button{font:14px/1 var(--mono);cursor:pointer;border-radius:10px}
+.gate .enter{min-height:52px;margin-top:12px;padding:0 32px;font-size:16px;font-weight:600;background:var(--accent);border:1px solid var(--accent);color:var(--bg)}
+.gate .enter:hover{box-shadow:0 0 24px #ffb45466}
+.gate .quiet{min-height:44px;padding:0 12px;background:none;border:0;color:var(--muted)}
+.gate .quiet:hover{color:var(--foreground)}
+.gate button:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+/* màn hẹp: pipeline dựng dọc */
+@media (max-width:620px){
+  .pipe{grid-template-columns:minmax(0,1fr);width:240px;margin:0 0 12px;text-align:left}
+  .pipe li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:14px;height:44px}
+  .pipe i{width:14px;height:14px;margin:0 0 0 2px}
+  .pipe li:not(:last-child)::before{left:8px;top:32px;width:1px;height:24px;background-size:100% 0}
+  .pipe li:has(+ li.done)::before{background-size:100% 100%}
+}
+@media (max-height:500px){.gate{padding-bottom:24px}}
+/* chữ đang giải mã: giữ nguyên chỗ của kí tự thật, chỉ phủ 0/1 lên trên */
+.ch.wait,.ch.bit{color:transparent!important;text-shadow:none}
+.ch.bit{position:relative}
+.ch.bit::after{content:attr(data-b);position:absolute;left:0;right:0;text-align:center;color:var(--accent)}
+.wipe{position:fixed;inset:0;width:100%;height:100%;z-index:20}
+@media (max-width:720px){
+  .pin{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:8px;padding-top:32px}
+  .demo-note{display:none}
+  .detail-grid{grid-template-columns:1fr;gap:24px}
+  .tree-nav{position:static;max-height:none}
+  .track>li{top:11%}
+  .demo{margin-left:0}
+  /* màn hẹp thiếu chiều cao: ba mốc nằm một hàng, trước · đang xem · sau */
+  .times{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .when{min-height:44px;font-size:18px}
+  .when small{display:none}
+  .about .lead{grid-template-columns:minmax(0,1fr)}
+  .about .lead{gap:32px}
+  .graph{margin-top:40px}
+  .branches{margin-left:4px}
+  .branches>li{grid-template-columns:minmax(0,1fr);gap:8px;padding-left:20px}
+  .branches>li::after{width:20px}
+  .leaves{padding-left:20px;border-left:1px solid var(--line);margin-left:10px}
+  .leaves::before{content:none}
+}
+/* màn thấp (điện thoại xoay ngang): thu tên, khoảng cách và danh sách dự án */
+@media (max-height:500px){
+  h1{font-size:clamp(40px,14vh,72px)}
+  .role{margin-top:4px;font-size:16px}
+  .cue{margin-top:16px;gap:6px}
+  .pin h2{margin-bottom:8px}
+  .when{min-height:36px}
+  .demo-note{display:none}
+  .track>li{top:11%}
+  .track strong{font-size:18px}
+  .track .more{font-size:13px;line-height:1.45;margin-top:4px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="matrix" id="matrix" aria-hidden="true"><canvas id="canvas"></canvas></div>
+<div class="gate" id="gate" hidden role="dialog" aria-modal="true" aria-label="Service pipeline">
+  <div class="console">
+    <ol class="pipe" id="load" role="progressbar" aria-label="Loading: Design → Develop → Test → Build → Deploy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <li style="--i:0"><i></i><b>Design</b><small>plan</small></li>
+      <li style="--i:1"><i></i><b>Develop</b><small>code</small></li>
+      <li style="--i:2"><i></i><b>Test</b><small>verify</small></li>
+      <li style="--i:3"><i></i><b>Build</b><small>package</small></li>
+      <li style="--i:4"><i></i><b>Deploy</b><small>release</small></li>
+    </ol>
+    <p class="status" aria-hidden="true"><span class="wait">starting pipeline… <span id="percent">0%</span></span><span class="ok">pipeline ready · 5/5 stages</span></p>
+    <button type="button" class="enter" id="enter">▶ run pipeline</button>
+    <button type="button" class="quiet" id="quiet">enter without sound</button>
+  </div>
+</div>
+<button type="button" class="sound" id="sound" aria-pressed="true">sound: on</button>
+<main>
+<section class="intro" id="intro">
+  <div class="stage">
+    <h1 id="name" aria-label="Dat Nguyen"></h1>
+    <div class="outro">
+      <p class="role">Backend Developer <i aria-hidden="true"></i> .NET Engineer</p>
+      <p class="cue">Scroll down. The interesting part is below.<i aria-hidden="true"></i></p>
+    </div>
+  </div>
+</section>
+
+<section class="work" id="projects">
+  <div class="pin">
+    <div>
+      <h2>Projects</h2>
+      <div class="times">
+        <button type="button" class="when" id="prev"></button>
+        <div class="clock" id="clock" aria-hidden="true"></div>
+        <button type="button" class="when" id="next"></button>
+      </div>
+      <div class="pointer" id="pointer" aria-live="polite"></div>
+    </div>
+    <div class="col">
+      <div class="array"><ol class="track" id="track"></ol></div>
+    </div>
+  </div>
+</section>
+
+<section class="section about" id="about" aria-labelledby="about-title">
+  <h2 id="about-title">About me</h2>
+  <div class="lead">
+    <p class="rise">Backend Developer with 5 years of experience building and optimizing backend systems for securities trading platforms. Strong expertise in C#, .NET Core, Oracle, Redis, Kafka and distributed systems. Experienced in high-concurrency transaction processing, data synchronization, system scalability and fault-tolerant architecture.</p>
+    <dl class="stats rise">
+      <div><dt>years of backend experience</dt><dd data-count="5">5</dd></div>
+    </dl>
+  </div>
+  <div class="graph rise" id="graph">
+    <div class="bar" hidden>
+      <button type="button" data-mode="bfs" aria-pressed="true">BFS</button>
+      <button type="button" data-mode="dfs" aria-pressed="false">DFS</button>
+      <button type="button" id="replay">replay</button>
+    </div>
+    <div class="trace" aria-hidden="true" hidden>
+      <div id="t-frontier"></div>
+      <div id="t-visited"></div>
+    </div>
+    <span class="n">skills</span>
+    <ul class="branches">
+      <li><span class="n">Languages</span><ul class="leaves" aria-label="Languages"><li class="n">C#</li><li class="n">SQL</li><li class="n">PL/SQL</li></ul></li>
+      <li><span class="n">Backend</span><ul class="leaves" aria-label="Backend"><li class="n">.NET Core</li><li class="n">ASP.NET Core</li><li class="n">RESTful API</li><li class="n">Dapper</li><li class="n">Entity Framework Core</li></ul></li>
+      <li><span class="n">Database &amp; Cache</span><ul class="leaves" aria-label="Database &amp; Cache"><li class="n">Oracle</li><li class="n">Redis</li></ul></li>
+      <li><span class="n">Message Queue</span><ul class="leaves" aria-label="Message Queue"><li class="n">Apache Kafka</li></ul></li>
+      <li><span class="n">Infrastructure</span><ul class="leaves" aria-label="Infrastructure"><li class="n">Docker</li><li class="n">Kubernetes</li></ul></li>
+      <li><span class="n">Architecture</span><ul class="leaves" aria-label="Architecture"><li class="n">Microservices</li><li class="n">Event-Driven Architecture</li><li class="n">Distributed Systems</li></ul></li>
+      <li><span class="n">Other</span><ul class="leaves" aria-label="Other"><li class="n">Multithreading</li><li class="n">Performance Optimization</li><li class="n">CQRS</li><li class="n">System Design</li></ul></li>
+      <li><span class="n">Personal projects</span><ul class="leaves" aria-label="Personal projects"><li class="n">Unity</li><li class="n">JavaScript</li></ul></li>
+      <li><span class="n">Core competencies</span><ul class="leaves" aria-label="Core competencies"><li class="n">Backend Engineering</li><li class="n">Distributed Systems</li><li class="n">High-Concurrency Processing</li><li class="n">Financial Transaction Processing</li><li class="n">Performance Optimization</li><li class="n">System Design</li><li class="n">Fault Tolerance</li></ul></li>
+    </ul>
+  </div>
+  <div class="contact rise">
+    <a href="mailto:trongdat.utc@gmail.com">trongdat.utc@gmail.com</a>
+    <a href="https://github.com/TrongDatUTC" target="_blank" rel="noopener">github.com/TrongDatUTC ↗</a>
+  </div>
+</section>
+</main>
+
+<div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="d-title">
+  <div class="detail-in">
+    <button type="button" class="back" id="back">← cd ..</button>
+    <h2 id="d-title" tabindex="-1"></h2>
+    <time id="d-date"></time>
+    <div class="detail-grid">
+      <nav class="tree-nav" aria-label="Project tree"><ul class="tree" id="tree"></ul></nav>
+      <div id="node"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ——— Âm thanh: tự tổng hợp bằng Web Audio, không tải file. Mặc định bật, nhớ lựa chọn của người xem ———
+const sfx = (() => {
+  const VOLUME = 1.6; // âm lượng chung, đổi ở đây
+  const NOTES = [0, 2, 4, 7, 9]; // ngũ cung: các tiếng chồng nhau vẫn không chói
+  const note = i => 440 * 2 ** ((NOTES[i % 5] + 12 * Math.floor(i / 5)) / 12);
+  const button = document.getElementById("sound");
+  let on = true, ctx, out, noise, hovered = 0;
+  try { on = localStorage.getItem("sound") !== "off"; } catch {}
+
+  // trình duyệt chỉ cho phát tiếng sau khi người xem bấm hoặc gõ phím
+  const unlock = () => {
+    if (!ctx) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return Promise.resolve();
+      ctx = new Audio();
+      out = ctx.createGain(); out.gain.value = VOLUME;
+      const limit = ctx.createDynamicsCompressor(); // nhiều tiếng chồng nhau thì không bị rè
+      out.connect(limit); limit.connect(ctx.destination);
+      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return ctx.resume();
+  };
+  const ready = () => on && ctx?.state === "running" && !document.hidden;
+
+  const envelope = (source, at, length, level, via = source, pan = 0) => {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(level, at + .004);
+    g.gain.exponentialRampToValueAtTime(.0001, at + length);
+    via.connect(g);
+    if (pan && ctx.createStereoPanner) {
+      const side = ctx.createStereoPanner(); side.pan.value = pan;
+      g.connect(side); side.connect(out);
+    } else g.connect(out);
+    source.start(at); source.stop(at + length + .02);
+  };
+  const tone = (from, { to = from, length = .06, level = .08, type = "sine", delay = 0, pan = 0 } = {}) => {
+    const at = ctx.currentTime + delay, o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(to, at + length);
+    envelope(o, at, length, level, o, pan);
+  };
+  const hiss = (from, to, length, level) => {
+    const at = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+    src.buffer = noise; src.loop = true;
+    f.type = "bandpass"; f.Q.value = 6;
+    f.frequency.setValueAtTime(from, at);
+    f.frequency.exponentialRampToValueAtTime(to, at + length);
+    src.connect(f);
+    envelope(src, at, length, level, f);
+  };
+  // chuỗi tiếng tích ngẫu nhiên, như gói dữ liệu chạy qua
+  const stream = (seconds, gap, level, delay = 0) => {
+    for (let t = 0; t < seconds; t += gap * (.6 + Math.random() * .8))
+      tone(Math.random() < .5 ? 1760 : 2640, { length: .018, level, type: "square", delay: delay + t });
+  };
+
+  const sounds = {
+    scan: seconds => { stream(seconds, .075, .018); hiss(400, 2400, seconds, .05); },
+    lock: () => { tone(880, { level: .07, type: "triangle" }); tone(1320, { length: .12, level: .07, type: "triangle", delay: .07 }); },
+    send: () => hiss(700, 3600, .22, .09),
+    land: i => { tone(note(i), { length: .16, level: .11, type: "triangle" }); tone(2600, { length: .015, level: .03, type: "square" }); },
+    wipe: (opening, seconds) => {
+      const low = 250, high = 3200, half = seconds / 2;
+      hiss(opening ? low : high, opening ? high : low, half, .12);
+      stream(half * .8, .05, .016);
+      stream(half * .9, .045, .016, half);
+      tone(opening ? 660 : 440, { length: .25, level: .07, delay: seconds - .15 });
+    },
+    data: seconds => stream(seconds, .06, .014),
+    node: depth => tone(note(8 - depth * 2), { length: .07, level: .06 }),
+    step: i => tone(note(5 + i), { length: .05, level: .08, type: "triangle" }),
+    crash: () => { tone(220, { to: 70, length: .35, level: .12, type: "sawtooth" }); tone(207, { to: 66, length: .35, level: .08, type: "square" }); },
+    thrust: () => hiss(140, 90, .28, .16),
+    stroke: (height, side) => tone(note(Math.round((height + 1) * 4) + 3), { length: .16, level: .06, type: "triangle", pan: side }),
+    blip: () => tone(1175, { to: 1568, length: .07, level: .04 }),
+    click: () => tone(1400, { to: 500, length: .05, level: .09, type: "triangle" }),
+    hover: () => { if (performance.now() - hovered > 60) { hovered = performance.now(); tone(2200, { length: .02, level: .025 }); } }
+  };
+  const api = Object.fromEntries(Object.entries(sounds).map(([name, play]) => [name, (...args) => { if (ready()) play(...args); }]));
+
+  const set = value => {
+    on = value; show();
+    try { localStorage.setItem("sound", on ? "on" : "off"); } catch {}
+    return on ? unlock() : Promise.resolve();
+  };
+  const show = () => {
+    button.textContent = on ? "sound: on" : "sound: off";
+    button.setAttribute("aria-pressed", on);
+  };
+  show();
+  if (on) unlock(); // trình duyệt nào cho phép thì đoạn mở đầu có tiếng luôn
+  api.set = set;
+  button.addEventListener("click", () => set(!on).then(api.lock));
+  ["pointerdown", "keydown"].forEach(type => addEventListener(type, () => { if (on) unlock(); }, { capture: true, passive: true }));
+  const HOT = "a, button, .graph .n";
+  addEventListener("pointerover", e => {
+    const el = e.target.closest?.(HOT);
+    if (e.pointerType === "mouse" && el && !el.contains(e.relatedTarget)) api.hover();
+  });
+  addEventListener("click", e => { const el = e.target.closest?.("a, button"); if (el && el !== button) api.click(); });
+  return api;
+})();
+</script>
+
+<script>
+const NAME = ["DAT", "NGUYEN"];
+// mỗi cụm có nhiều thấu kính tìm cùng lúc
+const SEARCH = 1300;  // thời gian một cụm dò tới đích
+const HOLD = 300;     // chốt xong chờ bao lâu thì bay
+const STAGGER = 240;  // chữ sau rời ma trận trễ hơn chữ trước, để tên hiện lần lượt
+const FLIGHT = 600;
+const MAG = 1.45;         // độ phóng ở tâm
+// 24 chữ (bỏ Q, Z không có trong tên) để ma trận đầy hàng: 6×4, màn hẹp 4×6
+const ALPHABET = "ABCDEFGHIJKLMNOPRSTUVWXY";
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const intro = $("intro");
+
+const slots = [];
+NAME.forEach(word => {
+  const w = document.createElement("span");
+  w.className = "word";
+  w.setAttribute("aria-hidden", "true");
+  [...word].forEach(c => {
+    const s = document.createElement("span");
+    s.className = "slot";
+    s.textContent = c;
+    w.append(s);
+    slots.push(s);
+  });
+  $("name").append(w);
+});
+
+const matrix = $("matrix"), canvas = $("canvas");
+const gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: true });
+const lenses = Array.from({ length: 5 }, () => ({ x: 0, y: 0, power: 0, lit: 0 }));
+const focus = lenses[0]; // thấu kính đi theo chuột sau intro
+let L; // kích thước hiện tại của ma trận
+const REACH = 1.8; // vùng phóng to khi rê chuột, so với thấu kính lúc intro
+let reach = 1;
+const setRadius = () => gl.uniform1f(uniforms.radius, Math.min(320, Math.max(L.cw, L.ch) * 1.5) * reach);
+
+const rgb = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  .slice(1).match(/../g).map(h => parseInt(h, 16) / 255);
+
+const VERT = `attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+const FRAG = `precision highp float;
+uniform sampler2D tex;
+uniform vec2 size;
+uniform vec4 lens[5]; // x, y, độ mạnh, đã chốt
+uniform float dpr, radius, mag;
+uniform vec3 ink, accent;
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, size.y * dpr - gl_FragCoord.y) / dpr;
+  vec2 shift = vec2(0.);
+  float total = 0., near = 0., glow = 0., tint = 0.;
+  for (int i = 0; i < 5; i++) {
+    float power = lens[i].z;
+    vec2 v = p - lens[i].xy;
+    float d = length(v) / radius;
+    // thấu kính lồi: tâm phóng to, ra rìa trả dần về 1, không có đường viền
+    float w = power * (1. - smoothstep(0., 1., d));
+    shift += v * (1. / mix(1., mag, power) - 1.) * (1. - smoothstep(0., 1., d));
+    total += w;
+    near = max(near, power * (1. - smoothstep(.15, .8, d)));
+    glow = max(glow, power * (1. - smoothstep(.1, .9, d)));
+    tint = max(tint, lens[i].w * (1. - smoothstep(.25, .45, d)));
+  }
+  // nhiều kính chồng nhau thì chia lại, không phóng gấp đôi
+  vec2 q = p + shift / max(1., total);
+  float blur = mix(2.4, 0., near);
+  float a = 0.;
+  for (int i = 0; i < 24; i++) {
+    float n = float(i);
+    vec2 o = vec2(cos(n * 2.39996), sin(n * 2.39996)) * sqrt((n + .5) / 24.) * blur;
+    a += texture2D(tex, (q + o) / size).g;
+  }
+  a /= 24.;
+  float edge = smoothstep(0., 28., min(min(p.x, size.x - p.x), min(p.y, size.y - p.y)));
+  a *= mix(.26, 1., glow) * mix(edge, 1., near);
+  vec3 color = mix(ink, accent, tint);
+  gl_FragColor = vec4(color * a, a);
+}`;
+
+let uniforms;
+function initGL() {
+  const prog = gl.createProgram();
+  [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]].forEach(([type, src]) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+    gl.attachShader(prog, sh);
+  });
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+   [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]
+    .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
+  uniforms = {};
+  ["size", "lens", "dpr", "radius", "mag", "ink", "accent"]
+    .forEach(n => uniforms[n] = gl.getUniformLocation(prog, n));
+  gl.uniform3fv(uniforms.ink, rgb("--foreground"));
+  gl.uniform3fv(uniforms.accent, rgb("--accent"));
+  gl.uniform1f(uniforms.mag, MAG);
+}
+
+// vẽ ma trận nhị phân phẳng một lần, shader chỉ bẻ cong nó
+function layout() {
+  const w = matrix.clientWidth, h = matrix.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const cols = w < h ? 4 : 6, rows = ALPHABET.length / cols;
+  const cw = w / cols, ch = h / rows, font = Math.min(36, Math.max(22, w / 22));
+  const bit = Math.min(font * .5, cw / 4);
+  L = { w, h, cols, cw, ch, bit };
+  canvas.width = w * dpr; canvas.height = h * dpr;
+
+  const res = Math.min(dpr * 2, 4096 / Math.max(w, h));
+  const art = document.createElement("canvas");
+  art.width = w * res; art.height = h * res;
+  const c = art.getContext("2d");
+  c.scale(res, res);
+  c.fillStyle = "#000"; c.fillRect(0, 0, w, h);
+  c.globalCompositeOperation = "lighter";
+  c.textAlign = "center"; c.textBaseline = "middle";
+  const css = getComputedStyle(document.documentElement);
+  [...ALPHABET].forEach(letter => {
+    const p = at(letter);
+    // mã ASCII 8 bit, chia hai dòng
+    const code = letter.charCodeAt(0).toString(2).padStart(8, "0");
+    c.fillStyle = "#0f0";
+    c.font = `600 ${bit}px ${css.getPropertyValue("--mono")}`;
+    c.fillText(code.slice(0, 4), p.x, p.y - bit * .6);
+    c.fillText(code.slice(4), p.x, p.y + bit * .6);
+  });
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform2f(uniforms.size, w, h);
+  gl.uniform1f(uniforms.dpr, dpr);
+  setRadius();
+  paint();
+}
+
+function at(letter) {
+  const i = ALPHABET.indexOf(letter);
+  return { x: (i % L.cols + .5) * L.cw, y: (Math.floor(i / L.cols) + .5) * L.ch };
+}
+
+function paint() {
+  gl.uniform4fv(uniforms.lens, lenses.flatMap(l => [l.x, l.y, l.power, l.lit]));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// chạy giá trị 0→1 theo từng khung hình
+const tween = (duration, step) => new Promise(done => {
+  const t0 = performance.now();
+  const tick = now => {
+    const t = Math.min(1, Math.max(0, (now - t0) / duration));
+    step(t);
+    t < 1 ? requestAnimationFrame(tick) : done();
+  };
+  requestAnimationFrame(tick);
+});
+
+const randomPoint = () => at(ALPHABET[Math.floor(Math.random() * ALPHABET.length)]);
+
+// tìm cả cụm cùng lúc: mỗi chữ một thấu kính, lượn qua một điểm ngẫu nhiên rồi cùng chốt
+async function findWord(chars) {
+  const targets = [...new Set(chars)]; // chữ lặp (N) dùng chung một thấu kính
+  const paths = targets.map((c, i) => ({ lens: lenses[i], a: randomPoint(), m: randomPoint(), b: at(c) }));
+  sfx.scan(SEARCH / 1000);
+  await tween(SEARCH, t => {
+    const e = (1 - Math.cos(Math.PI * t)) / 2, u = 1 - e;
+    paths.forEach(({ lens, a, m, b }) => {
+      lens.x = u * u * a.x + 2 * u * e * m.x + e * e * b.x;
+      lens.y = u * u * a.y + 2 * u * e * m.y + e * e * b.y;
+      lens.power = Math.min(1, t * 4);
+    });
+    paint();
+  });
+  sfx.lock();
+  await tween(160, t => { paths.forEach(({ lens }) => lens.lit = t); paint(); });
+  await sleep(HOLD);
+}
+
+const release = () => tween(300, t => {
+  lenses.forEach(l => { l.power = Math.min(l.power, 1 - t); l.lit = Math.min(l.lit, 1 - t); });
+  paint();
+});
+
+// mã nhị phân rời ma trận, đổi thành chữ trên đường bay về tên
+function fly(letter, slot, duration) {
+  sfx.send();
+  const r = matrix.getBoundingClientRect(), p = at(letter), b = slot.getBoundingClientRect();
+  const size = parseFloat(getComputedStyle(slot).fontSize);
+  const code = letter.charCodeAt(0).toString(2).padStart(8, "0");
+  const el = document.createElement("span");
+  el.className = "fly";
+  el.setAttribute("aria-hidden", "true");
+  el.style.fontSize = size + "px";
+  el.style.width = b.width + "px";
+  el.innerHTML = `<span>${letter}</span><span class="bits">${code.slice(0, 4)}\n${code.slice(4)}</span>`;
+  document.body.append(el);
+  const [glyph, bits] = el.children;
+
+  const x0 = r.left + p.x - b.width / 2, y0 = r.top + p.y - b.height / 2;
+  const x1 = b.left, y1 = b.top;
+  // điểm điều khiển của cung: giữa đường, nhô lên nhẹ
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - Math.min(90, Math.hypot(x1 - x0, y1 - y0) * .22);
+  const css = getComputedStyle(document.documentElement);
+  const accent = css.getPropertyValue("--accent").trim(), white = css.getPropertyValue("--foreground").trim();
+  const bitScale = L.bit * MAG / (size * .2);
+
+  const frames = [];
+  const N = 24;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N, e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2, u = 1 - e;
+    const x = u * u * x0 + 2 * u * e * cx + e * e * x1;
+    const y = u * u * y0 + 2 * u * e * cy + e * e * y1;
+    frames.push({ transform: `translate(${x}px,${y}px)`, color: `color-mix(in srgb, ${white} ${Math.round(e * 100)}%, ${accent})` });
+  }
+  const opts = { duration, fill: "forwards", easing: "linear" };
+  bits.animate([
+    { opacity: 1, transform: `translate(-50%,-50%) scale(${bitScale})` },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(1)", offset: .6 },
+    { opacity: 0, transform: "translate(-50%,-50%) scale(1)" }
+  ], opts);
+  glyph.animate([
+    { opacity: 0, transform: "scale(.35)" },
+    { opacity: 0, transform: "scale(.45)", offset: .25 },
+    { opacity: 1, transform: "scale(1.07)", offset: .86 },
+    { opacity: 1, transform: "scale(1)" }
+  ], opts);
+  return el.animate(frames, opts).finished.then(() => { slot.classList.add("in"); el.remove(); sfx.land(slots.indexOf(slot)); });
+}
+
+// sau intro: thấu kính bám theo chuột, trễ nhẹ cho mượt; đứng yên thì ngừng vẽ
+function follow() {
+  reach = REACH;
+  setRadius();
+  const target = { x: 0, y: 0, power: 0 };
+  let frame = 0, before = 0;
+  const step = now => {
+    // hệ số theo thời gian để màn 60Hz và 120Hz bám như nhau
+    const dt = Math.min(64, now - before || 16);
+    before = now;
+    const move = 1 - Math.exp(-dt / 90), fade = 1 - Math.exp(-dt / 140);
+    focus.x += (target.x - focus.x) * move;
+    focus.y += (target.y - focus.y) * move;
+    focus.power += (target.power - focus.power) * fade;
+    const settled = Math.hypot(target.x - focus.x, target.y - focus.y) < .3 && Math.abs(target.power - focus.power) < .005;
+    if (settled) Object.assign(focus, target);
+    paint();
+    frame = settled ? 0 : requestAnimationFrame(step);
+  };
+  const wake = () => { if (!frame) { before = 0; frame = requestAnimationFrame(step); } };
+
+  addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse") return;
+    // đang tắt thì hiện ngay tại chỗ con trỏ, không lướt từ vị trí cũ tới
+    if (focus.power < .02) { focus.x = e.clientX; focus.y = e.clientY; }
+    Object.assign(target, { x: e.clientX, y: e.clientY, power: 1 });
+    document.documentElement.classList.add("hovering");
+    wake();
+  });
+  const leave = () => {
+    Object.assign(target, { x: focus.x, y: focus.y, power: 0 });
+    document.documentElement.classList.remove("hovering");
+    wake();
+  };
+  document.documentElement.addEventListener("mouseleave", leave);
+  addEventListener("blur", leave);
+}
+
+const finish = () => {
+  intro.classList.add("done");
+  document.documentElement.classList.add("ready");
+  document.documentElement.classList.remove("locked");
+};
+
+// chờ người xem chọn vào có tiếng hay không
+const enter = () => new Promise(done => {
+  const gate = $("gate"), blocked = [document.querySelector("main"), $("sound")];
+  gate.hidden = false;
+  blocked.forEach(el => el.inert = true);
+  let chosen = false;
+  [["enter", true], ["quiet", false]].forEach(([id, sound]) => $(id).addEventListener("click", async () => {
+    if (chosen) return;
+    chosen = true;
+    // máy không phát được tiếng thì vẫn vào, không đợi mãi
+    await Promise.race([sfx.set(sound), sleep(300)]);
+    if (sound) { // dữ liệu chạy một lượt qua năm tầng
+      for (let i = 0; i < 5; i++) { sfx.node(4 - i); await sleep(70); }
+      sfx.lock();
+    }
+    gate.classList.add("leave");
+    await sleep(250);
+    gate.hidden = true;
+    blocked.forEach(el => el.inert = false);
+    done();
+  }));
+});
+
+// khung hình kế tiếp đã vẽ xong; tab đang ẩn thì rAF không chạy nên có hẹn giờ dự phòng
+const painted = () => new Promise(done => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 100); });
+
+// màn chờ: pipeline chính là thanh loading, mỗi tầng sáng và đường nối đầy dần khi một việc tải thật đã xong
+async function load() {
+  const gate = $("gate"), bar = $("load"), stages = [...gate.querySelectorAll(".pipe li")];
+  const tasks = [
+    // HTML và toàn bộ script phía dưới đã chạy (dựng danh sách dự án, đồ thị kỹ năng)
+    () => document.readyState === "loading" && new Promise(r => addEventListener("DOMContentLoaded", r, { once: true })),
+    () => document.fonts.ready,
+    // dựng ma trận WebGL
+    () => { if (gl) { initGL(); layout(); addEventListener("resize", layout); } },
+    // mọi tài nguyên của trang (ảnh, file... nếu thêm sau này)
+    () => document.readyState !== "complete" && new Promise(r => addEventListener("load", r, { once: true })),
+    // trình duyệt dàn trang và vẽ xong
+    () => painted().then(painted)
+  ];
+  for (const [i, task] of tasks.entries()) {
+    await task();
+    const percent = Math.round((i + 1) / tasks.length * 100);
+    bar.setAttribute("aria-valuenow", percent);
+    $("percent").textContent = percent + "%";
+    stages[i].classList.add("done");
+    if (!gate.hidden) await sleep(250); // đủ chậm để mắt thấy từng tầng
+  }
+  gate.classList.add("loaded");
+  if (!gate.hidden) $("enter").focus();
+}
+
+async function run() {
+  const reloaded = performance.getEntriesByType("navigation")[0]?.type === "reload";
+  // F5 luôn về đầu trang: không khôi phục vị trí cuộn, bỏ #mục và trạng thái dự án đang mở
+  history.scrollRestoration = "manual";
+  if (reloaded) {
+    history.replaceState(null, "", location.pathname + location.search);
+    scrollTo({ top: 0, behavior: "instant" });
+  }
+  // mở trang thẳng vào một mục (#projects) thì bỏ qua intro
+  const skip = location.hash || scrollY > 0;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animate = gl && !skip && !still;
+  if (!skip) document.documentElement.classList.add("locked");
+  const entered = animate ? enter() : null; // hiện màn chờ ngay, rồi mới tải
+  await load();
+  if (!animate) {
+    slots.forEach(s => s.classList.add("in"));
+    finish();
+    if (gl && !still) follow();
+    return;
+  }
+  await entered;
+  await sleep(150);
+  let at0 = 0;
+  for (const word of NAME) {
+    await findWord(word);
+    const wordSlots = slots.slice(at0, at0 += word.length);
+    const flights = wordSlots.map((slot, i) =>
+      sleep(i * STAGGER).then(() => fly(slot.textContent, slot, FLIGHT)));
+    // kính giữ sáng tới khi chữ cuối cụm rời đi
+    const released = sleep((wordSlots.length - 1) * STAGGER).then(release);
+    await Promise.all([...flights, released]); // cụm này xong mới tìm cụm kế
+  }
+  await sleep(250);
+  finish();
+  follow();
+}
+run();
+</script>
+
+<script>
+// Cây chi tiết dùng chung cho mọi dự án. Dự án nào có nội dung riêng thì khai thêm "tree" cho dự án đó.
+const TREE = { name: "account-balance", title: "Account Balance Domain – Securities Trading Platform", text: "A backend system that continuously processes and calculates balance changes across approximately 200,000 securities trading accounts.", children: [
+  { name: "overview", title: "Overview", text: "Duration: 6 months. Role: Backend Developer. Domain: Financial Services / Securities Trading." },
+  { name: "responsibilities", title: "Key responsibilities", text: "• Developed high-performance backend services using C# and .NET Core.<br>• Implemented Redis-based balance caching and state management.<br>• Integrated Apache Kafka for asynchronous transaction processing.<br>• Designed synchronization mechanisms to maintain data consistency between Redis and Oracle.<br>• Optimized concurrent transaction processing and service recovery mechanisms." },
+  { name: "architecture", title: "Architecture", text: "Trading Services → REST API → Kafka → Balance Processing Service → Redis → Oracle Database." },
+  { name: "challenges", title: "Key technical challenges", text: "High concurrency, message ordering, data consistency and fault tolerance.", children: [
+    { name: "concurrency", title: "High concurrency", text: "Designed account-level processing to handle concurrent transactions while maintaining balance accuracy." },
+    { name: "ordering", title: "Message ordering", text: "Used account-based Kafka partitioning to preserve transaction order and prevent incorrect balance calculations." },
+    { name: "consistency", title: "Data consistency", text: "Applied idempotent processing and synchronization strategies to prevent duplicate or inconsistent updates." },
+    { name: "fault-tolerance", title: "Fault tolerance", text: "Designed consumer recovery and offset management mechanisms to resume processing after unexpected service failures." },
+  ] },
+  { name: "algorithm", title: "Ordered processing and failover", anim: "balance", text: "Each account always maps to the same partition, so its transactions apply in order. If a consumer crashes, another takes over from the last committed offset and skips what was already applied. Illustration with made-up values." },
+  { name: "stack", title: "Stack", text: "C#, .NET Core, REST API, Redis, Apache Kafka, Oracle, Docker, Kubernetes." },
+  { name: "result", title: "Key results", text: "• Supported balance processing for approximately 200,000 securities trading accounts.<br>• Improved reliability of asynchronous transaction processing.<br>• Strengthened data consistency and service recovery across distributed components." },
+] };
+
+// Các lớp của sơ đồ luồng. "node" trùng tên nút trong cây thì lớp đó sáng lên.
+// Dự án nào khác thì khai thêm "flow" cho dự án đó.
+const FLOW = [
+  { name: "Trading Services" },
+  { name: "REST API" },
+  { name: "Kafka" },
+  { name: "Balance Service", note: "processing" },
+  { name: "Redis" },
+  { name: "Oracle" },
+];
+
+// ——— Dữ liệu dự án: thêm bớt ở đây, thứ tự tự sắp theo thời gian tăng dần ———
+// Ngày dưới đây là TẠM, cần thay bằng tháng bắt đầu dự án thật.
+const PROJECTS = [
+  { date: "2026-04", title: "Account Balance Domain – Securities Trading Platform", text: "Continuous balance processing for approximately 200,000 securities trading accounts. C#, .NET Core, Redis, Kafka and Oracle." },
+  { date: "2026-10", title: "Broker Commission & Hierarchy Management System", text: "Broker management and multi-level commission distribution for a securities trading platform. C#, .NET Core, Oracle PL/SQL, Redis and Kafka.", tree:
+    { name: "broker-system", title: "Broker Commission & Hierarchy Management System", text: "A broker management and commission distribution system: customers register with brokers, brokers provide investment consulting, and commissions are shared across a hierarchical organisation. It manages broker relationships, customer fee policies, commission calculation and multi-level revenue sharing.", children: [
+      { name: "overview", title: "Overview", text: "Duration: 6 months. Role: Backend Developer. Domain: Financial Services / Securities Brokerage." },
+      { name: "responsibilities", title: "Key responsibilities", text: "• Designed backend services for customer-broker registration, broker assignment and hierarchy management.<br>• Developed commission calculation engines for brokerage fees, consulting commissions and revenue-sharing policies.<br>• Implemented tree-based, multi-level commission distribution.<br>• Designed effective-dated organisational relationships to keep history accurate when brokers change teams, departments or management levels.<br>• Optimized Oracle queries and PL/SQL procedures for commission aggregation, financial reporting and large-scale processing." },
+      { name: "challenges", title: "Challenges and solutions", text: "Hierarchical distribution, a complex calculation engine and organisational history.", children: [
+        { name: "distribution", title: "Hierarchical commission distribution", text: "• Modeled the organisation as a tree: Region → Department → Team → Broker.<br>• Developed recursive traversal to calculate shares across management levels.<br>• Applied configurable rates at each level.<br>• Ensured the total distributed stays within the original commission amount." },
+        { name: "engine", title: "Calculation engine", text: "• Rule-based engine for brokerage fees, customer care and investment consulting.<br>• Customer trading fees, broker commissions and management revenue sharing are separate calculation stages.<br>• Policies vary by broker type, customer assignment, transaction type and effective period." },
+        { name: "history", title: "Historical organisation data", text: "• Effective-date-based hierarchy management tracks changes over time.<br>• Commissions use the structure in force at transaction time, not the current one.<br>• Optimized hierarchical queries and aggregation in Oracle SQL and PL/SQL." },
+      ] },
+      { name: "algorithm", title: "Commission up the tree", anim: "broker", text: "The commission is split level by level up the tree, and the shares never add up to more than the original amount. Amounts here are made up." },
+      { name: "effective-dating", title: "Effective dating", anim: "dating", text: "Each parent-child link stores EffectiveFrom and EffectiveTo. The tree is queried as of the transaction date, so a broker who moves from team A to team B next month still has last month's trades counted under team A. Dates here are made up." },
+      { name: "stack", title: "Stack", text: "C#, .NET Core, ASP.NET Core, Oracle Database, PL/SQL, Redis, RESTful API, Dapper, Kafka." },
+      { name: "result", title: "Key results", text: "• Automated multi-level commission calculation and distribution.<br>• Improved consistency and transparency of commission allocation across levels.<br>• Supported flexible commission policies and complex broker hierarchies.<br>• Reduced manual work in commission reconciliation and financial reporting." },
+    ] } },
+  { date: "2026-12", title: "Beyond The Blue", text: "Personal project, in development: a first-person, anime-style game where you play a rocket engineer on the way from Earth to the Moon. Unity 6 and C#.", tree:
+    { name: "beyond-the-blue", title: "Beyond The Blue", text: "A first-person role-playing game about building rockets for the Earth to Moon leg. Currently in development.", children: [
+      { name: "gameplay", title: "Gameplay", text: "A 3D workshop where you assemble rocket parts and run test launches, with lessons and quizzes on rocket science." },
+      { name: "core", title: "Simulation core", text: "A C# package separate from the game, testable without Unity. It currently computes total delta-v, lift-off thrust and a safety checklist; orbits are not simulated yet." },
+      { name: "algorithm", title: "From Earth, looking back", anim: "rocket", text: "A 2D concept sketch of the core experience: lift-off from Earth, stage separation, then looking back at Earth through the cabin window. The game itself is first-person and still in development." },
+      { name: "stack", title: "Stack", text: "Unity 6 (URP), C#, .NET for core tests, Blender scripts in Python for 3D parts." },
+    ] } },
+  { date: "2026-12", title: "TRACE", text: "Personal project: draw what you feel and turn it into sound and motion. Plain HTML, CSS and JavaScript, with no account and no network calls.", tree:
+    { name: "trace", title: "TRACE", text: "A private visual diary of emotions. Draw what you feel. Hear what you can't say.", children: [
+      { name: "features", title: "Features", text: "Free drawing with soft, glow and particle effects, soundscapes that react to your strokes, drawing replay, a journal and PNG export." },
+      { name: "algorithm", title: "Stroke to sound", anim: "trace", text: "Height on the canvas picks the note, left and right set the stereo position, and speed changes the sound: fast strokes are stronger and shorter, slow ones softer and longer. The animation here plays a simplified version of that sound." },
+      { name: "privacy", title: "Privacy", text: "Guest mode only. Artworks and drafts stay in the browser; there are no analytics." },
+      { name: "stack", title: "Stack", text: "HTML, CSS, JavaScript, Canvas 2D, Web Audio API, IndexedDB. No build step." },
+    ] } },
+].sort((a, b) => a.date.localeCompare(b.date));
+const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần tử kế
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const work = $("projects"), track = $("track"), last = PROJECTS.length - 1;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const label = d => d.slice(5) + "-" + d.slice(0, 4);
+  const months = d => +d.slice(0, 4) * 12 + +d.slice(5) - 1;
+  work.style.height = `calc(100svh + ${last * STEP}svh)`;
+
+  const goTo = i => scrollTo({ top: work.offsetTop + (work.offsetHeight - innerHeight) * (last ? i / last : 0) });
+  const sides = [[$("prev"), -1], [$("next"), 1]];
+  sides.forEach(([el]) => el.addEventListener("click", () => goTo(+el.dataset.i)));
+
+  PROJECTS.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<button type="button"><small>[${i}] · ${label(p.date)}</small><strong>${p.title}</strong><span class="more">${p.text}</span></button><div class="demo"></div>`;
+    li.firstChild.addEventListener("click", () => window.openProject(i));
+    // đi bằng Tab thì danh sách cuộn theo
+    li.firstChild.addEventListener("focus", () => {
+      if (li.firstChild.matches(":focus-visible")) goTo(i);
+    });
+    track.append(li);
+  });
+
+  // đồng hồ MM-YYYY: mỗi chữ số là một cuộn dọc
+  const clock = $("clock");
+  const strips = [..."00-0000"].map(c => {
+    const el = document.createElement("span");
+    if (c === "-") { el.className = "sep"; el.textContent = c; clock.append(el); return null; }
+    el.className = "digit";
+    el.innerHTML = `<span class="strip">${[...Array(10).keys()].map(n => `<i>${n}</i>`).join("")}</span>`;
+    clock.append(el);
+    return el.firstChild;
+  }).filter(Boolean);
+
+  // vị trí theo thanh cuộn, tính cả phần lẻ để cuộn nhẹ cũng thấy chuyển động
+  const raw = () => {
+    const room = work.offsetHeight - innerHeight;
+    return Math.min(1, Math.max(0, -work.getBoundingClientRect().top / (room || 1))) * last;
+  };
+  const target = () => still.matches ? Math.round(raw()) : raw();
+
+  function draw(pos) {
+    const items = [...track.children], on = Math.round(pos);
+    // hình co theo chỗ còn trống dưới mô tả (màn hẹp chừa thêm cho bước đang chạy)
+    items.forEach(li => li.lastChild.style.setProperty("--anim-max",
+      Math.max(110, track.offsetHeight - li.offsetTop - li.firstChild.offsetHeight - (innerWidth > 1080 ? 100 : 220)) + "px"));
+    const tops = [];
+    items.reduce((y, li) => (tops.push(y), y + li.offsetHeight + 32), 0);
+    const a = Math.floor(pos), b = Math.min(last, a + 1), scrolled = tops[a] + (tops[b] - tops[a]) * (pos - a);
+    items.forEach((li, i) => {
+      const off = Math.abs(i - pos), near = Math.max(0, 1 - off), demo = li.lastChild;
+      li.style.transform = `translateY(${tops[i] - scrolled}px) scale(${.82 + near * .18})`;
+      li.style.filter = `blur(${Math.min(2.5, off * .9)}px)`;
+      li.style.opacity = Math.max(.2, 1 - off * .45);
+      li.classList.toggle("on", i === on);
+      // hình hiện dần khi dự án tiến tới, mờ dần khi rời đi; chỉ hình của dự án đang trỏ mới chạy
+      demo.style.setProperty("--o", Math.min(1, Math.max(0, 1 - off * 1.4)));
+      demo.inert = i !== on;
+    });
+    // thời gian đếm qua từng tháng giữa hai dự án
+    const i = Math.floor(pos), j = Math.min(last, i + 1);
+    const m = Math.round(months(PROJECTS[i].date) + (months(PROJECTS[j].date) - months(PROJECTS[i].date)) * (pos - i));
+    const text = String(m % 12 + 1).padStart(2, "0") + Math.floor(m / 12);
+    strips.forEach((strip, k) => strip.style.transform = `translateY(${-text[k]}em)`);
+    sides.forEach(([el, d]) => {
+      const k = on + d, p = PROJECTS[k];
+      el.classList.toggle("none", !p);
+      if (!p || el.dataset.i === String(k)) return;
+      el.dataset.i = k;
+      el.innerHTML = `${label(p.date)}<small>[${k}]</small>`;
+      el.setAttribute("aria-label", `Go to ${p.title}, ${label(p.date)}`);
+    });
+    const pointer = `projects[${on}] · ${on + 1}/${PROJECTS.length}`;
+    if ($("pointer").textContent !== pointer) { $("pointer").textContent = pointer; sfx.step(on); }
+  }
+
+  // vị trí hiển thị đuổi theo thanh cuộn, trễ nhẹ cho mượt
+  let pos = target(), frame = 0, before = 0;
+  const step = now => {
+    const dt = Math.min(64, now - before || 16);
+    before = now;
+    const to = target();
+    pos = still.matches ? to : pos + (to - pos) * (1 - Math.exp(-dt / 140));
+    if (Math.abs(to - pos) < .001) pos = to;
+    draw(pos);
+    frame = pos === to ? 0 : requestAnimationFrame(step);
+  };
+  const wake = () => { if (!frame) { before = 0; frame = requestAnimationFrame(step); } };
+  addEventListener("scroll", wake, { passive: true });
+
+  // ngừng cuộn thì trượt nốt tới một dự án, theo đúng hướng vừa cuộn
+  let rest = Math.round(raw()), idle = 0, touching = false;
+  const settle = () => {
+    if (touching || still.matches || document.documentElement.classList.contains("locked")) return;
+    const r = raw(), top = -work.getBoundingClientRect().top, room = work.offsetHeight - innerHeight;
+    // đang ở ngoài khối Projects thì không giữ người xem lại
+    if (top <= 0 || top >= room) { rest = Math.round(r); return; }
+    const moved = r - rest;
+    rest = moved > .3 ? Math.ceil(r - .02) : moved < -.3 ? Math.floor(r + .02) : Math.round(r);
+    const y = work.offsetTop + room * (last ? rest / last : 0);
+    if (Math.abs(y - scrollY) > 1) scrollTo({ top: y, behavior: "smooth" });
+  };
+  const later = () => { clearTimeout(idle); idle = setTimeout(settle, 140); };
+  addEventListener("scroll", later, { passive: true });
+  addEventListener("touchstart", () => { touching = true; clearTimeout(idle); }, { passive: true });
+  ["touchend", "touchcancel"].forEach(type => addEventListener(type, () => { touching = false; later(); }, { passive: true }));
+  addEventListener("resize", () => { draw(pos); wake(); });
+  draw(pos);
+
+  // ——— chuyển cảnh bằng bit 0 1 ———
+  // Mở: cả khối dự án được bấm (tên, mô tả, mô phỏng, các bước) tách thành bit → bay sang phải, tụ vào một điểm ở rìa → tẽ ra từ điểm ở rìa trái, ghép thành chi tiết.
+  // Đóng: chi tiết tách thành bit → bay sang trái, tụ vào một điểm ở rìa → tẽ ra từ điểm ở rìa phải, ghép lại đúng chỗ cũ.
+  let busy = false;
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+  const DETAIL_TEXT = "#back, #d-title, #d-date, .tree button, .node .path, .node h3, .node p, .flow span, .flow small";
+  const MAX_BITS = 4500;   // số kí tự 0 1 tối đa của một khối
+  const DURATION = 2750;   // nhịp bay của bit
+  const END = 2900;        // cả lượt, vừa đủ để giải mã xong kí tự cuối
+  // lúc (tính theo nửa sau) một kí tự giải mã xong; order 0 = phía bit đáp trước. Gối lên lúc bit còn đang bay về
+  const decodedAt = order => .46 + order * .6;
+  const BIT_HOLD = .2;     // mỗi kí tự hiện dạng 0/1 bao lâu trước khi thành chữ
+
+  // lấy điểm nằm đúng trên nét chữ và nét vẽ: vẽ lại từng thứ tại chỗ của nó rồi dò điểm ảnh
+  function sample(elements, w, h, graphics = []) {
+    const mask = document.createElement("canvas");
+    mask.width = w; mask.height = h;
+    const m = mask.getContext("2d", { willReadFrequently: true });
+    m.textBaseline = "middle";
+    // hình mô phỏng chép nguyên; đường kẻ và khung thì tô lại theo mép phần tử
+    graphics.forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      if (el.tagName === "CANVAS") { if (el.width && el.height) m.drawImage(el, r.left, r.top, r.width, r.height); }
+      else { m.fillStyle = "#fff"; m.fillRect(r.left, r.top, 3, r.height); }
+    });
+    m.fillStyle = "#fff";
+    const range = document.createRange();
+    elements.forEach(el => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const scale = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+      for (let node; (node = walker.nextNode());) {
+        const st = getComputedStyle(node.parentElement);
+        m.font = `${st.fontWeight} ${parseFloat(st.fontSize) * scale}px ${st.fontFamily}`;
+        for (let i = 0; i < node.length; i++) {
+          range.setStart(node, i); range.setEnd(node, i + 1);
+          const r = range.getBoundingClientRect();
+          if (r.width && r.bottom > 0 && r.top < h) m.fillText(node.data[i], r.left, r.top + r.height / 2);
+        }
+      }
+    });
+    const data = m.getImageData(0, 0, w, h).data, points = [];
+    for (let y = 0; y < h; y += 3)
+      for (let x = 0; x < w; x += 3)
+        {
+          // bỏ cả điểm trong suốt lẫn điểm màu nền (hình có tô nền đặc)
+          const i = (y * w + x) * 4;
+          if (data[i + 3] > 80 && Math.max(data[i], data[i + 1], data[i + 2]) > 60) points.push({ x, y });
+        }
+    // quá nhiều thì bỏ bớt ngẫu nhiên cho đều
+    for (let i = points.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [points[i], points[j]] = [points[j], points[i]];
+    }
+    return points.slice(0, MAX_BITS);
+  }
+
+  // tách chữ thành từng kí tự để giải mã tại chỗ; cả khối giải thành một đợt quét từ một bên sang bên kia.
+  // fromRight: kí tự bên phải đúng trước (xxxA → xxtA → … → ProjectA)
+  function decoder(elements, fromRight) {
+    const wraps = [], chars = [];
+    elements.forEach(el => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [], own = [];
+      for (let n; (n = walker.nextNode());) if (n.data.trim()) nodes.push(n);
+      nodes.forEach(node => {
+        const wrap = document.createElement("span");
+        [...node.data].forEach(c => {
+          if (!c.trim()) return wrap.append(c);
+          const span = document.createElement("span");
+          span.className = "ch wait";
+          span.textContent = c;
+          wrap.append(span);
+          own.push(span);
+        });
+        node.replaceWith(wrap);
+        wraps.push([wrap, node]);
+      });
+      own.forEach(span => chars.push({ span, x: span.getBoundingClientRect().left }));
+    });
+    const xs = chars.map(ch => ch.x);
+    const min = Math.min(...xs), width = Math.max(1, Math.max(...xs) - min);
+    chars.forEach(ch => {
+      const rel = (ch.x - min) / width;
+      ch.order = fromRight ? 1 - rel : rel;
+    });
+    return {
+      // b = tiến độ nửa sau: trống → 0/1 → kí tự đúng
+      draw(b, t) {
+        chars.forEach(({ span, order }, i) => {
+          const done = b >= decodedAt(order),   // chỉnh nhịp ở decodedAt (nhớ chỉnh END)
+                born = b >= decodedAt(order) - BIT_HOLD;
+          const cls = done ? "ch" : born ? "ch bit" : "ch wait";
+          if (span.className !== cls) span.className = cls;
+          if (cls === "ch bit") span.dataset.b = (Math.floor(t * 22) + i) % 3 ? "1" : "0";
+        });
+      },
+      restore() { wraps.forEach(([wrap, node]) => wrap.replaceWith(node)); }
+    };
+  }
+
+  function transfer(opening, index, swap) {
+    if (still.matches) { swap(); return Promise.resolve(); }
+    const panel = $("detail"), body = panel.firstElementChild;
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+    const cv = document.createElement("canvas");
+    cv.className = "wipe";
+    cv.setAttribute("aria-hidden", "true");
+    cv.width = w * dpr; cv.height = h * dpr;
+    const c = cv.getContext("2d");
+    c.scale(dpr, dpr);
+    const css = getComputedStyle(document.documentElement);
+    const accent = css.getPropertyValue("--accent").trim();
+    const white = css.getPropertyValue("--foreground").trim();
+    c.font = `700 8px ${css.getPropertyValue("--mono")}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+
+    if (opening) swap();
+    // cho các hiệu ứng mọc cây / trượt chữ về đích trước khi đo vị trí
+    [...$("node").getAnimations(), ...$("tree").getAnimations({ subtree: true })].forEach(a => a.finish());
+
+    // phần tử dự án được bấm, và những thứ còn lại trên màn (chỉ mờ đi)
+    const li = track.children[index], item = li.firstChild, demo = li.lastChild;
+    // dự án đang trỏ thì mô tả và mô phỏng đang hiện: cả khối cùng tách thành bit
+    const on = li.classList.contains("on");
+    const parts = on ? [item, demo] : [item];
+    const others = [work.querySelector(".pin > div"), ...[...track.children].flatMap(el => [el.firstChild, el.lastChild]).filter(el => !parts.includes(el))];
+    const itemText = [...item.querySelectorAll(on ? "small, strong, .more" : "small, strong"),
+      ...(on ? demo.querySelectorAll(".demo-title, .demo-note, .steps span, .back") : [])];
+    const source = sample(itemText, w, h, on ? demo.querySelectorAll("canvas, .steps li") : []);
+    const target = sample(document.querySelectorAll(DETAIL_TEXT), w, h);
+    const boxes = parts.map(el => {
+      const r = el.getBoundingClientRect();
+      return { el, right: r.right, scale: r.width / el.offsetWidth || 1 };
+    });
+    const left = item.getBoundingClientRect().left, span = Math.max(1, ...source.map(p => p.x - left));
+
+    // order 0 = đi trước (về sau cùng khi ghép lại): bit sát phía nó bay tới bị bóc trước
+    function cloud(points, side) {
+      const xs = points.map(p => p.x), min = Math.min(...xs), width = Math.max(1, Math.max(...xs) - min);
+      return points.map(p => {
+        const rel = (p.x - min) / width;
+        return {
+          x: p.x, y: p.y,
+          order: side > 0 ? 1 - rel : rel,
+          jitter: Math.random(),
+          // cổng truyền dữ liệu: một điểm giữa mép phải/trái, lệch chút xíu cho ra một đốm nhỏ
+          ex: side > 0 ? w - 8 + (Math.random() - .5) * 2 : 8 + (Math.random() - .5) * 2,
+          ey: h / 2 + (Math.random() - .5) * 2,
+          one: Math.random() < .5, flip: Math.random() * 20
+        };
+      });
+    }
+    const first = opening ? cloud(source, 1) : cloud(target, -1);
+    const second = opening ? cloud(target, -1) : cloud(source, 1);
+
+    // u: 0 = nằm đúng chỗ trên chữ, 1 = đã tụ vào điểm ở rìa
+    const at = (bit, u) => {
+      const v = clamp((u - bit.order * .35 - bit.jitter * .1) / .55);
+      const e = v * v * v;
+      return { x: bit.x + (bit.ex - bit.x) * e, y: bit.y + (bit.ey - bit.y) * smooth(v), v };
+    };
+
+    // vẽ một khối; dir = 1 đang rời đi, -1 đang bay về
+    function paintCloud(bits, u, t, b) {
+      bits.forEach(bit => {
+        // phần chữ thật chưa tới lượt bóc thì chưa hiện bit
+        // lượt rời đi: chỉ hiện bit ở phần chữ đã tới lượt bóc
+        const born = bits === first ? clamp((u - bit.order * .35) / .03) : 1;
+        if (!born) return;
+        const now = at(bit, u);
+        const moving = now.v > 0 && now.v < 1;
+        const one = moving && Math.floor(t * 24 + bit.flip) % 2 ? !bit.one : bit.one;
+        c.fillStyle = now.v > .02 ? accent : white;
+        // bit giữ nguyên cỡ chữ số. Càng gần biên màn càng mờ rồi mất hẳn, như đã truyền sang màn bên kia
+        const far = smooth(Math.abs(bit.ex - now.x) / (w * .45));
+        const fade = 1 - (1 - far) * clamp(now.v * 4);
+        // và luồng thưa dần: chỉ khoảng 1/5 số bit đi tới cổng, để các chữ số không chồng thành vệt đặc
+        const keep = bit.flip < 4 ? 1 : 1 - clamp((now.v - bit.flip / 40) * 3);
+        // khối bay về: đợt giải mã quét tới đâu thì bit ở đó nhường chỗ cho chữ
+        const left = bits === first ? 1 : 1 - clamp((b - decodedAt(1 - bit.order) + BIT_HOLD) / .08);
+        c.globalAlpha = born * fade * keep * left;
+        if (c.globalAlpha > .01) c.fillText(one ? "1" : "0", now.x, now.y);
+      });
+      c.globalAlpha = 1;
+    }
+
+    // khối dự án thật bị bóc dần từ phải qua trái, đồng bộ với lúc bit tách ra
+    const peel = u => {
+      const cut = u >= .36 ? -40 : left + span * (1 - u / .35);
+      boxes.forEach(({ el, right, scale }) => {
+        el.style.clipPath = u > 0 ? `inset(-20px ${(right - cut) / scale}px -20px -20px)` : "";
+      });
+    };
+
+    // lượt về: hình mô phỏng và đường kẻ không giải mã từng kí tự được, nên lộ dần từ trái qua cùng đợt giải mã
+    const drawn = !opening && on ? [...demo.querySelectorAll("canvas, .steps li")].map(el => {
+      const r = el.getBoundingClientRect();
+      return { el, left: r.left, width: r.width, scale: r.width / el.offsetWidth || 1 };
+    }) : [];
+    const uncover = b => {
+      const edge = left + span * clamp((b - decodedAt(0)) / (decodedAt(1) - decodedAt(0)));
+      drawn.forEach(({ el, left, width, scale }) => {
+        el.style.clipPath = `inset(0 ${Math.max(0, left + width - edge) / scale}px 0 0)`;
+      });
+    };
+
+    // chữ đích: mở thì giải mã màn chi tiết từ phải qua, đóng thì dự án giải mã theo chiều bit đáp (trái qua)
+    const text = opening ? decoder(document.querySelectorAll(DETAIL_TEXT), true) : decoder(itemText, false);
+
+    document.body.append(cv);
+    sfx.wipe(opening, END / 1000);
+
+    // t chạy 0→1: nửa đầu khối cũ rời đi, nửa sau khối mới bay về
+    function draw(t) {
+      const a = clamp(t / .48), b = Math.max(0, (t - .5) / .48);
+      c.clearRect(0, 0, w, h);
+      // khối cũ tụ xong thì tắt, nhường điểm đó cho khối mới tẽ ra
+      if (t <= .5) paintCloud(first, a, t, b);
+      if (t > .5) paintCloud(second, 1 - clamp(b / .55), t, b);
+      text.draw(b, t);
+
+      const fade = opening ? 1 - smooth(a / .3) : smooth(b / .8);
+      others.forEach(el => el.style.opacity = fade);
+      track.parentElement.style.setProperty("--rail", fade); // đường kẻ dọc mờ theo
+      if (opening) {
+        peel(a);
+        panel.style.backgroundColor = `color-mix(in srgb, var(--bg) ${smooth((t - .4) / .15) * 100}%, transparent)`;
+        body.style.opacity = smooth((b - .18) / .12);
+      } else {
+        body.style.opacity = 1 - smooth(a / .12);
+        panel.style.backgroundColor = `color-mix(in srgb, var(--bg) ${(1 - smooth((t - .4) / .15)) * 100}%, transparent)`;
+        peel(b > 0 ? 0 : 1);
+        uncover(b);
+        parts.forEach(el => el.style.opacity = b > 0 ? smooth((b - .18) / .12) : "");
+      }
+    }
+
+    return new Promise(done => {
+      const t0 = performance.now();
+      draw(0);
+      const frame = now => {
+        const t = Math.min(END, Math.max(0, now - t0)) / DURATION;
+        draw(t);
+        if (t < END / DURATION) return requestAnimationFrame(frame);
+        if (!opening) swap();
+        cv.remove();
+        text.restore();
+        [panel.style.backgroundColor, body.style.opacity] = ["", ""];
+        parts.forEach(el => el.style.opacity = el.style.clipPath = "");
+        drawn.forEach(({ el }) => el.style.clipPath = "");
+        others.forEach(el => el.style.opacity = "");
+        track.parentElement.style.removeProperty("--rail");
+        done();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ——— chi tiết dự án: cây ———
+  const detail = $("detail"), main = document.querySelector("main");
+  let opened = -1, wanted = -1;
+
+  // mọi nút xếp thành một cột theo đúng thứ tự của cây
+  function addSection(path, project) {
+    const node = path[path.length - 1];
+    const sec = document.createElement("section");
+    sec.className = "node";
+    sec.dataset.path = path.map(n => n.name).join("/");
+    sec.innerHTML = `<div class="path">~/${sec.dataset.path}</div><h3>${path.length === 1 ? project.title : node.title}</h3><p>${node.text}</p>`;
+    $("node").append(sec);
+    if (node.name === "architecture") drawFlow(sec, project.flow || FLOW, node.name);
+  }
+
+  // mục vừa bấm: mấy mục cuối không cuộn lên đầu được, nên ở đáy trang vẫn sáng đúng mục đã chọn
+  let picked = "";
+  ["wheel", "touchstart", "keydown"].forEach(type => $("detail").addEventListener(type, e => {
+    if (!e.target.closest(".tree")) picked = "";
+  }, { passive: true }));
+
+  // hiện các phần đã cuộn tới, và đánh dấu nút đang đọc
+  function reveal() {
+    const box = $("detail");
+    if (box.hidden) return;
+    const h = box.clientHeight, buttons = [...$("tree").querySelectorAll("button")];
+    let current = "";
+    $("node").querySelectorAll(".node").forEach((sec, i) => {
+      const top = sec.getBoundingClientRect().top;
+      if (i === 0 || top < h * .85) {
+        if (box.scrollTop > 0 && !sec.classList.contains("seen")) sfx.blip();
+        sec.classList.add("seen");
+      }
+      if (i === 0 || top < h * .45) current = sec.dataset.path;
+    });
+    // chạm đáy thì phần cuối không lên tới giữa màn được: tính là đang đọc nó
+    if (box.scrollTop > 0 && box.scrollTop + h >= box.scrollHeight - 2) {
+      const all = [...$("node").querySelectorAll(".node")];
+      all.forEach(sec => sec.classList.add("seen"));
+      current = picked || all[all.length - 1].dataset.path;
+    }
+    buttons.forEach(b => {
+      b.classList.toggle("on-path", current.startsWith(b.dataset.path));
+      b.toggleAttribute("aria-current", b.dataset.path === current);
+    });
+  }
+  $("detail").addEventListener("scroll", reveal, { passive: true });
+  addEventListener("resize", reveal);
+
+  // ——— hoạt ảnh thuật toán: mỗi hàm vẽ một khung theo thời gian t (giây); số liệu chỉ minh họa ———
+  const ANIM = {
+    balance(g, w, t, k) {
+      const T = t % 12, down = T >= 5 && T < 9;
+      const rows = [["ACC-01", [50, -20, 30, -10, 40, 20]], ["ACC-02", [-30, 60, 10, -20, 30, -40]], ["ACC-03", [20, 20, -50, 70, -10, 30]]];
+      const x0 = 62, x1 = w - 92;
+      rows.forEach(([acc, ops], r) => {
+        const y = 56 + r * 82, crashed = r === 1 && down;
+        // phân vùng 1 đứng từ giây 5 đến 6.5, sau đó consumer khác nhận và chạy tiếp
+        const at = r === 1 ? (T < 5 ? T : T < 6.5 ? 5 : T - 1.5) : T;
+        const done = Math.min(ops.length, Math.floor(at / 1.5));
+        k.text(acc, 0, y, k.muted);
+        k.line(x0, y, x1, y, k.line_);
+        ops.forEach((v, i) => {
+          const left = (i + 1) * 1.5 - at;
+          if (left <= 0 || left > 4) return;
+          const x = x1 - left / 4 * (x1 - x0);
+          k.box(x - 17, y - 11, 34, 22, k.bg, crashed && T < 6.5 ? k.muted : k.accent);
+          k.text((v > 0 ? "+" : "") + v, x, y, k.fg, "center");
+        });
+        k.text("balance", w, y - 12, k.muted, "right");
+        k.text(String(1000 + ops.slice(0, done).reduce((a, b) => a + b, 0)), w, y + 8, k.fg, "right", 18);
+        k.text("partition " + r + " → consumer " + (r === 1 ? (T < 5 ? "B" : "A") : r ? "C" : "A") + " · offset " + done, x0, y + 28, k.muted);
+        if (crashed) k.text(T < 6.5 ? "consumer B crashed" : "A resumes from last offset", x0, y - 28, k.accent);
+      });
+    },
+    broker(g, w, t, k) {
+      const T = t % 7, x = w / 2;
+      const levels = [["Region", 5], ["Department", 10], ["Team", 15], ["Broker", 70]];
+      levels.forEach(([name, share], i) => {
+        const y = 36 + i * 66, on = T > .6 + (3 - i) * 1.2;
+        if (i) k.line(x, y - 44, x, y - 22, k.line_);
+        k.box(x - 70, y - 22, 140, 44, k.bg, on ? k.accent : k.muted);
+        k.text(name, x, y - 7, on ? k.fg : k.muted, "center");
+        if (on) k.text("+" + share, x, y + 11, k.accent, "center", 14);
+      });
+      const u = (T - .6) / 3.6;
+      if (u > 0 && u < 1) k.dot(x - 82, 234 - u * 198, 6);
+      const paid = levels.reduce((a, [, v], i) => a + (T > .6 + (3 - i) * 1.2 ? v : 0), 0);
+      k.text("distributed " + paid + " of 100", x, 278, k.muted, "center");
+    },
+    dating(g, w, t, k) {
+      const T = t % 10, after = T >= 5;
+      const date = after ? "10 Apr" : "20 Mar", cur = after ? 1 : 0;
+      [["Team A", w * .25], ["Team B", w * .75]].forEach(([name, x], i) => {
+        const on = i === cur;
+        k.box(x - 52, 14, 104, 38, k.bg, on ? k.accent : k.muted);
+        k.text(name, x, 33, on ? k.fg : k.muted, "center");
+        k.line(x, 52, w / 2, 108, on ? k.accent : k.line_);
+      });
+      k.box(w / 2 - 52, 108, 104, 38, k.bg, k.fg);
+      k.text("Broker X", w / 2, 127, k.fg, "center");
+      const u = ((T % 5) - .8) / 1.6;
+      if (u > 0 && u < 1) { const tx = after ? w * .75 : w * .25; k.dot(w / 2 + (tx - w / 2) * u, 108 - 56 * u, 6); }
+      k.text("trade dated " + date + " → " + (after ? "Team B" : "Team A"), w / 2, 170, k.accent, "center", 12);
+      [["parent", "EffectiveFrom", "EffectiveTo"], ["Team A", "01 Jan", "31 Mar"], ["Team B", "01 Apr", "—"]].forEach((row, r) => {
+        const y = 206 + r * 24;
+        if (r === cur + 1) k.box(0, y - 11, w, 22, k.bg, k.accent);
+        row.forEach((c, i) => k.text(c, 10 + i * (w - 20) / 3, y, r ? k.fg : k.muted));
+      });
+    },
+    // phác thảo 2D: bệ phóng → bay lên → tách tầng → nhìn Trái Đất qua cửa sổ (chu kỳ 16 giây)
+    rocket(g, w, t, k) {
+      const T = t % 16, H = 340, cx = w / 2;
+      const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+      const mix = (a, b, u) => a + (b - a) * u;
+      const path = (points, stroke, fill) => {
+        g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+        g.fillStyle = fill || k.bg; g.fill(); g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke();
+      };
+      const circle = (x, y, r, stroke, fill) => {
+        g.beginPath(); g.arc(x, y, r, 0, 7);
+        if (fill) { g.fillStyle = fill; g.fill(); }
+        g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke();
+      };
+      // sao đặt cố định theo công thức, trôi xuống khi tên lửa bay lên
+      const stars = (alpha, drift) => {
+        g.fillStyle = k.fg;
+        for (let i = 0; i < 60; i++) {
+          g.globalAlpha = alpha * (.35 + (i % 5) * .13);
+          g.fillRect((i * 97.3) % w, (i * 53.7 + drift) % H, i % 7 ? 1 : 2, i % 7 ? 1 : 2);
+        }
+        g.globalAlpha = 1;
+      };
+      // Trái Đất: đường viền và vài mảng lục địa trôi chậm để thấy nó đang quay
+      const earth = (x, y, r) => {
+        circle(x, y, r, k.fg, k.bg);
+        g.save(); g.beginPath(); g.arc(x, y, r - 1, 0, 7); g.clip();
+        g.strokeStyle = k.muted; g.lineWidth = 1.2;
+        [[-.5, -.8, .28], [.25, -.9, .2], [.55, -.35, .24], [-.2, -.2, .32], [-.7, .25, .2], [.3, .45, .27]].forEach(([dx, dy, size], i) => {
+          const px = x + ((dx + t * .03 + 1.3) % 2.6 - 1.3) * r, py = y + dy * r;
+          g.beginPath();
+          for (let a = 0; a <= 6.3; a += .35) {
+            const rr = size * r * (1 + .28 * Math.sin(a * 3 + i) + .15 * Math.sin(a * 5 + i * 2));
+            g.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr * .6);
+          }
+          g.closePath(); g.stroke();
+        });
+        g.restore();
+        g.globalAlpha = .45; circle(x, y, r + 6, k.accent); g.globalAlpha = 1; // khí quyển
+      };
+      const flame = (x, y, len) => {
+        const f = len * (1 + .18 * Math.sin(t * 37));
+        path([[x - 9, y], [x, y + f], [x + 9, y]], k.accent);
+        path([[x - 4, y], [x, y + f * .55], [x + 4, y]], k.accent, k.accent);
+      };
+
+      g.save(); g.beginPath(); g.rect(0, 0, w, H); g.clip();
+      // zoom 0 → 1: máy quay chui qua cửa tròn trên khoang lái, cửa tròn nở thành cửa sổ trong khoang
+      const zoom = ease((T - 8.2) / 2.6), y0 = 168, r = Math.min(124, w * .34);
+      const boost = x => 55 * ease((x - 6.3) / 1.4); // tách tầng xong thì tàu vọt lên
+      const px = cx, py = 120 - boost(T); // vị trí cửa tròn trên tàu
+      const wx = mix(px, cx, zoom), wy = mix(py, y0, zoom), wr = 7 * Math.pow(r / 7, zoom); // nở theo cấp số nhân cho tốc độ zoom đều
+      if (zoom < 1) {
+        g.save();
+        g.translate(wx, wy); g.scale(wr / 7, wr / 7); g.translate(-px, -py);
+        const up = ease((T - 2) / 5);
+        stars(ease((T - 3) / 3), up * 160 + Math.max(0, T - 6) * 6 + boost(T) * 1.6);
+        const R = mix(900, 150, up), top = mix(286, 292, up) + Math.sin(up * Math.PI) * 30;
+        earth(cx, top + R, R);
+        if (T < 4.5) { // tháp phóng tụt xuống khi rời bệ
+          const d = ease((T - 2) / 2.5) * 190, x = cx - 52;
+          k.line(x, 290 + d, x, 170 + d, k.muted); k.line(x + 14, 290 + d, x + 14, 170 + d, k.muted);
+          for (let y = 170; y < 290; y += 20) { k.line(x, y + d, x + 14, y + 20 + d, k.muted); }
+          k.line(cx - 90, 290 + d, cx + 90, 290 + d, k.fg);
+        }
+        const shake = T > 1 && T < 2.6 ? Math.sin(t * 60) * 1.2 : 0;
+        const x = cx + shake, base = mix(284, 214, up), apart = Math.max(0, T - 6);
+        // tầng 1: tách ra thì trôi chậm rồi rơi xa dần và mờ đi
+        g.save();
+        g.translate(x + apart * apart * 5, base - 28 + apart * 5 + apart * apart * 14); g.rotate(apart * apart * .07);
+        g.globalAlpha = 1 - ease((T - 7) / 1.8);
+        path([[-14, -28], [14, -28], [14, 24], [-14, 24]], k.fg);
+        path([[-14, 0], [-28, 28], [-14, 24]], k.fg); path([[14, 0], [28, 28], [14, 24]], k.fg);
+        path([[-8, 24], [8, 24], [11, 31], [-11, 31]], k.muted);
+        k.line(-14, -16, 14, -16, k.muted);
+        g.restore(); g.globalAlpha = 1;
+        // tầng 2 và khoang lái
+        const y = base - 56 - boost(T);
+        path([[x - 14, y], [x - 14, y - 46], [x - 9, y - 68], [x, y - 82], [x + 9, y - 68], [x + 14, y - 46], [x + 14, y]], k.fg);
+        circle(x, y - 38, 7, k.accent);
+        k.line(x - 14, y - 14, x + 14, y - 14, k.muted);
+        // lửa tầng 1 tắt dần, lửa tầng 2 bùng dần: không bật tắt đột ngột
+        const first = mix(14, 46, ease((T - .8) / 2)) * (1 - ease((T - 5.6) / .6));
+        if (T > .8 && first > 1) flame(x, base + 3, first);
+        const second = 28 * ease((T - 6.2) / .4) + 18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (T - 6.3) / 1.6))); // phụt dài khi tăng tốc
+        if (second > 1) flame(x, y + 2, second);
+        if (T > .8 && T < 3.5) { // khói ở bệ
+          const u = (T - .8) / 2.7;
+          g.globalAlpha = 1 - u;
+          [-1, 1].forEach(side => [0, 1, 2].forEach(i => circle(cx + side * (18 + i * 20 + u * 40), 288 - i * 3, 8 + u * 12 - i, k.muted)));
+          g.globalAlpha = 1;
+        }
+        g.restore();
+      }
+      if (zoom < 1) { // chữ chú thích không zoom theo, mờ đi khi máy quay bắt đầu tiến vào
+        g.globalAlpha = 1 - ease(zoom * 3);
+        k.text(T < 2 ? "T-" + Math.ceil(2 - T) + " · ignition" : T < 6 ? "lift-off" : "stage separation", 10, 18, k.accent, "left", 12);
+        g.globalAlpha = 1;
+      }
+      if (zoom > 0) {
+        const u = ease((T - 8.2) / 7.8), s = wr / r, wall = ease((zoom - .35) / .65);
+        // phủ dần cảnh ngoài thành vách khoang
+        g.globalAlpha = ease(zoom * 1.5); g.fillStyle = k.bg; g.fillRect(0, 0, w, H); g.globalAlpha = 1;
+        g.save(); g.beginPath(); g.arc(wx, wy, wr, 0, 7); g.clip();
+        g.fillStyle = k.bg; g.fillRect(0, 0, w, H);
+        g.translate(wx, wy); g.scale(s, s); g.translate(-cx, -y0);
+        stars(1, t * 3);
+        earth(cx - r * .12 * u, y0 + mix(r * .85, r * .12, u), mix(r * 1.25, r * .34, u));
+        g.restore();
+        circle(wx, wy, wr, k.fg);
+        g.globalAlpha = 1 - zoom; circle(wx, wy, wr, k.accent);
+        // vách khoang và khung cửa sổ hiện ở nửa sau cú zoom
+        g.globalAlpha = wall;
+        [[14, 14], [w - 14, 14], [14, H - 14], [w - 14, H - 14]].forEach(([x, yy]) => circle(x, yy, 3, k.muted));
+        [40, 296].forEach(yy => { k.line(0, yy, cx - r - 20, yy, k.line_); k.line(cx + r + 20, yy, w, yy, k.line_); });
+        circle(wx, wy, wr + 12 * s, k.fg);
+        for (let i = 0; i < 12; i++) circle(wx + Math.cos(i * Math.PI / 6) * (wr + 6 * s), wy + Math.sin(i * Math.PI / 6) * (wr + 6 * s), 2 * s, k.muted);
+        k.text("cabin window · looking back", cx, 322, k.accent, "center", 12);
+        g.globalAlpha = .25 * wall; g.strokeStyle = k.fg; g.lineWidth = 3; g.beginPath(); g.arc(wx, wy, Math.max(0, wr - 10 * s), 3.5, 4.4); g.stroke(); // ánh kính
+        g.globalAlpha = 1;
+      }
+      // chỉ tối dần ở chỗ lặp lại vòng
+      const dark = Math.max(0, 1 - Math.min(T, 16 - T) / .6);
+      if (dark > 0) { g.globalAlpha = Math.min(1, dark); g.fillStyle = k.bg; g.fillRect(0, 0, w, H); g.globalAlpha = 1; }
+      g.restore();
+    },
+    trace(g, w, t, k) {
+      const H = 210, T = t % 6, u = Math.min(1, T / 5);
+      const at = v => { const e = v + Math.sin(v * Math.PI * 4) * .06; return [14 + e * (w - 28), H / 2 + Math.sin(e * Math.PI * 3) * H * .36 + 8]; };
+      k.box(0, 0, w, H + 16, k.bg, k.line_);
+      g.strokeStyle = k.accent; g.lineWidth = 3; g.lineCap = "round"; g.beginPath();
+      for (let v = 0; v <= u; v += .005) g.lineTo(...at(v));
+      g.stroke();
+      const [x, y] = at(u), p = at(Math.max(0, u - .02));
+      const speed = Math.min(1, Math.hypot(x - p[0], y - p[1]) / (w * .04));
+      if (u < 1) { k.dot(x, y, 6); g.strokeStyle = k.accent; g.lineWidth = 1; g.globalAlpha = .5; g.beginPath(); g.arc(x, y, 12 + speed * 30, 0, 7); g.stroke(); g.globalAlpha = 1; }
+      [["pitch (height)", 1 - y / (H + 16)], ["pan (left → right)", x / w], ["loudness (speed)", speed], ["ring time (slowness)", 1 - speed * .7]].forEach(([name, v], i) => {
+        const yy = 250 + i * 22;
+        k.text(name, 0, yy, k.muted);
+        g.fillStyle = k.line_; g.fillRect(150, yy - 4, w - 150, 8);
+        g.fillStyle = k.accent; g.fillRect(150, yy - 4, (w - 150) * Math.min(1, Math.max(0, v)), 8);
+      });
+    }
+  };
+
+  // các bước hiện cạnh hình: [giây bắt đầu, nội dung]; mốc giây phải khớp với ANIM
+  const STEPS = {
+    balance: { period: 12, list: [
+      [0, "Route: the account ID is the Kafka message key, so every transaction of one account lands in the same partition."],
+      [2.5, "Apply in order: one consumer reads each partition and applies amounts one at a time. The offset records how far it got."],
+      [5, "Failure: consumer B crashes. Partition 1 pauses while the other partitions keep going."],
+      [6.5, "Take over: consumer A picks up partition 1 and continues from the last committed offset."],
+      [9, "Idempotency: a transaction that was already applied is skipped, so a balance is never counted twice."] ] },
+    broker: { period: 7, list: [
+      [0, "Start at the broker who handled the customer. In this example the broker takes 70 of 100."],
+      [1.8, "Walk one level up the tree to the team and apply its rate: 15."],
+      [3, "Continue to the department: 10. Each level has its own configurable rate."],
+      [4.2, "Reach the root, the region: 5. The traversal stops here."],
+      [5.4, "Check the total: 70 + 15 + 10 + 5 = 100, never more than the original commission."] ] },
+    dating: { period: 10, list: [
+      [0, "A trade dated 20 Mar arrives for Broker X."],
+      [.8, "Pick the parent link where EffectiveFrom ≤ trade date ≤ EffectiveTo: Team A."],
+      [5, "Broker X moves. A new row starts on 01 Apr and the old row is closed, not overwritten."],
+      [5.8, "A trade dated 10 Apr goes to Team B, while March trades still count under Team A."] ] },
+    rocket: { period: 16, list: [
+      [0, "On the pad: the countdown ends and the engines ignite."],
+      [2, "Lift-off: the tower drops away, the sky turns to stars and the horizon starts to curve."],
+      [6, "Stage separation: the empty first stage falls away and the second stage lights."],
+      [8.8, "Through the cabin window: you look back at Earth as it gets smaller."] ] },
+    trace: { period: 6, list: [
+      [0, "Sample the pointer while you draw: its position and how fast it moves."],
+      [1.25, "Height picks the note: higher on the canvas means a higher pitch."],
+      [2.5, "Left to right sets the stereo position."],
+      [3.75, "Speed shapes the sound: fast strokes are louder and shorter, slow ones softer and longer."] ] },
+  };
+
+  // chỉ phát tiếng cho hình đang nằm giữa màn
+  const heard = el => {
+    const r = el.getBoundingClientRect(), middle = r.top + r.height / 2;
+    return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8;
+  };
+  // mốc "at" (giây, lặp theo "period") có nằm giữa khung trước và khung này không
+  const crossed = (a, b, period, at = 0) => Math.floor((a - at) / period) < Math.floor((b - at) / period);
+  const CUE = {
+    balance(a, b) {
+      if (crossed(a, b, 1.5) && b % 12 < 10.6) sfx.step(Math.floor(b % 12 / 1.5) % 4);
+      if (crossed(a, b, 12, 5)) sfx.crash();
+      if (crossed(a, b, 12, 6.5)) sfx.lock();
+    },
+    broker(a, b) { [.6, 1.8, 3, 4.2].forEach((at, i) => { if (crossed(a, b, 7, at)) sfx.land(i + 2); }); },
+    dating(a, b) {
+      if (crossed(a, b, 5, .8)) sfx.send();
+      if (crossed(a, b, 5, 2.4)) sfx.land(b % 10 < 5 ? 3 : 6);
+      if (crossed(a, b, 10, 5)) sfx.lock();
+    },
+    rocket(a, b) {
+      const T = b % 16;
+      if (crossed(a, b, .2) && ((T > .8 && T < 6) || (T > 6.5 && T < 8.8))) sfx.thrust();
+      if (crossed(a, b, 16, 6)) { sfx.click(); sfx.send(); }
+      if (crossed(a, b, 16, 8.8)) sfx.lock();
+    },
+    trace(a, b) {
+      const T = b % 6;
+      if (!crossed(a, b, .12) || T >= 5) return;
+      const v = T / 5, e = v + Math.sin(v * Math.PI * 4) * .06; // cùng đường vẽ với ANIM.trace
+      sfx.stroke(-Math.sin(e * Math.PI * 3), Math.max(-1, Math.min(1, e * 2 - 1)));
+    }
+  };
+
+  function drawAnim(host, kind, label) {
+    const cv = document.createElement("canvas"), btn = document.createElement("button");
+    const H = { balance: 260, broker: 295, dating: 275, rocket: 340, trace: 330 }[kind];
+    cv.style.cssText = `display:block;width:100%;max-width:560px;height:min(${H}px,var(--anim-max,${H}px));margin-top:24px`;
+    cv.setAttribute("role", "img");
+    cv.setAttribute("aria-label", "Animation: " + label);
+    btn.type = "button"; btn.className = "back"; btn.textContent = "pause";
+    host.append(cv);
+    if (!still.matches) host.append(btn);
+    cv.style.setProperty("--tall", H * 1.7 + "px"); // cỡ tối đa của hình ngoài danh sách
+    const steps = STEPS[kind], list = document.createElement("ol");
+    list.className = "steps";
+    list.append(...steps.list.map(([, text]) => { const li = document.createElement("li"), span = document.createElement("span"); span.textContent = text; li.append(span); return li; }));
+    host.append(list);
+    let current = -1;
+    const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+    const g = cv.getContext("2d");
+    const k = {
+      bg: v("--bg"), fg: v("--foreground"), muted: v("--muted"), accent: v("--accent"), line_: "#ffffff2e",
+      text(s, x, y, c, align = "left", size = 11) { g.fillStyle = c; g.font = `${size}px ${v("--mono")}`; g.textAlign = align; g.textBaseline = "middle"; g.fillText(s, x, y); },
+      line(x, y, x2, y2, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); },
+      box(x, y, w, h, fill, stroke) { g.fillStyle = fill; g.fillRect(x, y, w, h); g.strokeStyle = stroke; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); },
+      dot(x, y, r) { g.fillStyle = k.accent; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    };
+    // giảm chuyển động: chỉ vẽ một khung tiêu biểu
+    let t = still.matches ? { balance: 7, broker: 4.5, dating: 2, rocket: 13, trace: 4.9 }[kind] : 0, before = performance.now(), paused = false;
+    btn.addEventListener("click", () => { paused = !paused; btn.textContent = paused ? "play" : "pause"; });
+    const frame = now => {
+      if (!cv.isConnected) return; // đổi nút khác thì dừng vòng lặp
+      const from = t, hidden = cv.closest("[inert]"); // đang mở chi tiết thì hình ngoài đứng yên
+      if (!paused && !hidden && !still.matches) t += Math.min(.1, Math.max(0, now - before) / 1000);
+      if (t > from && heard(cv)) CUE[kind](from, t);
+      before = now;
+      const step = steps.list.filter(([from]) => from <= t % steps.period).length - 1;
+      if (step !== current) { current = step; [...list.children].forEach((li, i) => li.classList.toggle("now", i === step)); }
+      const cw = cv.clientWidth, ch = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+      if (cw && ch) {
+        const scale = Math.min(ch / H, cw / 340), w = cw / scale; // phóng hoặc thu cả hình; 340 là bề rộng tối thiểu để chữ không đè nhau
+        if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+        g.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+        g.clearRect(0, 0, w, H);
+        ANIM[kind](g, w, t, k);
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  // nút đầu tiên có "anim" trong cây dự án là hình đại diện ngoài danh sách
+  const findAnim = node => node.anim ? node : (node.children || []).map(findAnim).find(Boolean);
+  PROJECTS.forEach((p, i) => {
+    const host = track.children[i].lastChild, node = findAnim(p.tree || TREE);
+    if (!node) return;
+    host.innerHTML = `<p class="demo-title">${node.title}</p><p class="demo-note">${node.anim === "rocket" ? "Concept sketch, not game footage." : "Illustration with made-up values."}</p>`;
+    drawAnim(host, node.anim, node.title);
+  });
+  draw(pos); // xếp lại theo chiều cao các hình vừa gắn
+
+  function drawFlow(host, layers, current) {
+    const ol = document.createElement("ol");
+    ol.className = "flow";
+    ol.setAttribute("aria-label", "Request flow: " + layers.map(l => l.name).join(" → "));
+    ol.innerHTML = layers.map(l => `<li class="${l.node && l.node === current ? "here" : ""}"><span>${l.name}</span><small>${l.note || ""}</small></li>`).join("");
+    host.append(ol);
+    const end = layers.length - 1;
+    if (still.matches || end < 1) return;
+
+    const packet = document.createElement("li");
+    packet.className = "packet";
+    packet.setAttribute("aria-hidden", "true");
+    const timing = { duration: 3600, iterations: Infinity };
+    const row = "var(--row)";
+    // đi xuống, nghỉ ở database, quay lên
+    const down = layers.map((_, i) => ({ transform: `translateY(calc(${row} * ${i}))`, offset: i / end * .44 }));
+    const up = layers.map((_, i) => ({ transform: `translateY(calc(${row} * ${end - i}))`, offset: .52 + i / end * .44 }));
+    const steps = [...ol.children];
+    ol.append(packet);
+    const run = packet.animate([...down, ...up, { transform: "translateY(0)", offset: 1 }], timing);
+    // chấm chạm lớp nào thì kêu một tiếng
+    let last = 0;
+    const listen = () => {
+      if (!ol.isConnected) return;
+      const now = (run.currentTime || 0) / timing.duration;
+      if (now > last && heard(ol)) layers.forEach((_, i) => {
+        if (crossed(last, now, 1, i / end * .44) || (i < end && crossed(last, now, 1, .52 + (end - i) / end * .44))) sfx.node(i % 5);
+      });
+      last = now;
+      requestAnimationFrame(listen);
+    };
+    requestAnimationFrame(listen);
+    // chấm đi tới đâu, tên lớp đó loé lên
+    steps.forEach((li, i) => {
+      const hits = [i / end * .44, .52 + (end - i) / end * .44];
+      const frames = [{ offset: 0, textShadow: "0 0 0 transparent" }];
+      hits.forEach(h => [[h - .04, "0 0 0 transparent"], [h, "0 0 12px var(--accent)"], [h + .04, "0 0 0 transparent"]]
+        .forEach(([offset, textShadow]) => {
+          const at = Math.min(1, Math.max(0, offset));
+          if (at >= frames[frames.length - 1].offset) frames.push({ offset: at, textShadow });
+        }));
+      frames.push({ offset: 1, textShadow: "0 0 0 transparent" });
+      li.animate(frames, timing);
+    });
+  }
+
+  function build(project) {
+    let order = 0;
+    const make = (node, parents) => {
+      const path = [...parents, node];
+      const li = document.createElement("li");
+      li.style.animationDelay = `${.35 + order++ * .05}s`; // cành mọc lần lượt
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = node.children ? node.name + "/" : node.name;
+      b.dataset.path = path.map(n => n.name).join("/");
+      const key = b.dataset.path;
+      b.addEventListener("click", () => {
+        picked = key;
+        $("node").querySelector(`[data-path="${key}"]`).scrollIntoView({ behavior: still.matches ? "auto" : "smooth" });
+        reveal(); // đang ở đáy sẵn thì không có sự kiện cuộn
+      });
+      li.append(b);
+      addSection(path, project);
+      if (node.children) {
+        const ul = document.createElement("ul");
+        ul.append(...node.children.filter(child => !child.anim).map(child => make(child, path))); // nút có mô phỏng chỉ hiện ngoài danh sách
+        li.append(ul);
+      }
+      return li;
+    };
+    const root = project.tree || TREE;
+    $("node").replaceChildren();
+    $("tree").replaceChildren(make(root, []));
+    $("d-title").textContent = project.title;
+    $("d-date").textContent = label(project.date);
+  }
+
+  async function sync() {
+    if (busy) return;
+    busy = true;
+    // bấm liên tục (back / forward) thì đuổi theo trạng thái mới nhất
+    while (wanted !== opened) {
+      const next = wanted;
+      await transfer(next >= 0, next >= 0 ? next : opened, () => {
+        if (next >= 0) build(PROJECTS[next]);
+        detail.hidden = next < 0;
+        detail.scrollTop = 0;
+        reveal();
+        main.inert = next >= 0;
+        document.documentElement.classList.toggle("locked", next >= 0);
+      });
+      opened = next;
+      if (next >= 0) $("d-title").focus({ preventScroll: true });
+      else track.children[Math.round(pos)]?.firstChild.focus({ preventScroll: true });
+    }
+    busy = false;
+  }
+
+  const fromState = () => {
+    const i = history.state?.project;
+    wanted = Number.isInteger(i) && PROJECTS[i] ? i : -1;
+    sync();
+  };
+  window.openProject = i => { history.pushState({ project: i }, ""); fromState(); };
+  addEventListener("popstate", fromState);
+  $("back").addEventListener("click", () => history.back());
+  addEventListener("keydown", e => { if (e.key === "Escape" && wanted >= 0) history.back(); });
+  fromState();
+})();
+</script>
+<script>
+// ——— About: tiêu đề giải mã từ 0 1, khối hiện dần, số đếm lên ———
+(() => {
+  const about = document.getElementById("about"), title = document.getElementById("about-title");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !window.IntersectionObserver) return;
+
+  const run = (duration, step) => {
+    const t0 = performance.now();
+    const tick = now => {
+      const t = Math.min(1, Math.max(0, (now - t0) / duration));
+      step(t);
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+  const decode = el => {
+    const text = el.textContent;
+    el.setAttribute("aria-label", text);
+    sfx.data(.9);
+    run(900, t => el.textContent = [...text].map((c, i) =>
+      c === " " || t * text.length > i + .5 || t === 1 ? c : Math.random() < .5 ? "0" : "1").join(""));
+  };
+  const count = el => {
+    const end = +el.dataset.count;
+    sfx.data(1.4);
+    run(1400, t => el.textContent = Math.round(end * (1 - (1 - t) ** 3)).toLocaleString("en-US"));
+  };
+  const seen = new IntersectionObserver(entries => {
+    entries.filter(e => e.isIntersecting).forEach(({ target }, i) => {
+      seen.unobserve(target);
+      if (target === title) return decode(title);
+      target.style.setProperty("--delay", i * .08 + "s");
+      target.classList.add("in");
+      target.querySelectorAll("[data-count]").forEach(count);
+      // hiện xong thì gỡ class để không giữ lại transition
+      target.addEventListener("transitionend", e => { if (e.target === target) target.classList.remove("rise", "in"); });
+    });
+  }, { rootMargin: "0px 0px -8% 0px" });
+  about.querySelectorAll(".rise").forEach(el => seen.observe(el));
+  seen.observe(title);
+})();
+</script>
+<script>
+// ——— Đồ thị kỹ năng: duyệt BFS (hàng đợi) hoặc DFS (ngăn xếp); rê chuột thì sáng đường từ gốc ———
+(() => {
+  const graph = document.getElementById("graph");
+  const make = (el, parent) => ({ el, parent, name: el.textContent, children: [] });
+  const root = make(graph.querySelector(":scope > .n"), null);
+  graph.querySelectorAll(".branches > li").forEach(li => {
+    const group = make(li.querySelector(":scope > .n"), root);
+    group.children = [...li.querySelectorAll(".leaves > li")].map(el => make(el, group));
+    root.children.push(group);
+  });
+  const all = [root, ...root.children.flatMap(g => [g, ...g.children])];
+  const frontierLine = document.getElementById("t-frontier"), visitedLine = document.getElementById("t-visited");
+  const pathOf = node => node ? [...pathOf(node.parent), node] : [];
+  const state = (node, name) => { node.el.classList.remove("todo", "queued", "now"); if (name) node.el.classList.add(name); };
+
+  all.forEach(node => {
+    const light = on => pathOf(node).forEach(n => n.el.classList.toggle("path", on));
+    node.el.addEventListener("pointerenter", () => light(true));
+    node.el.addEventListener("pointerleave", () => light(false));
+  });
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !window.IntersectionObserver) return;
+
+  const bar = graph.querySelector(".bar"), trace = graph.querySelector(".trace");
+  bar.hidden = trace.hidden = false;
+  let mode = "bfs", timer = 0, tick = null, visible = false, started = false;
+  // timer chỉ chạy khi thấy đủ đồ thị; tick giữ bước đang dở để chạy tiếp
+  const resume = () => { clearInterval(timer); if (tick && visible) timer = setInterval(tick, 110); };
+
+  const line = (el, label, value) => {
+    const b = document.createElement("b");
+    b.textContent = label + " ";
+    el.replaceChildren(b, value);
+  };
+  const play = () => {
+    started = true;
+    clearInterval(timer);
+    all.forEach(n => state(n, "todo"));
+    const bfs = mode === "bfs", frontier = [root];
+    let current = null, visited = 0;
+    state(root, "queued");
+    const show = () => {
+      // phần tử sắp lấy ra đứng đầu dòng
+      const next = (bfs ? frontier : [...frontier].reverse()).map(n => n.name);
+      line(frontierLine, bfs ? "queue" : "stack", `[${next.slice(0, 4).join(", ")}${next.length > 4 ? `, … +${next.length - 4}` : ""}]`);
+      line(visitedLine, "visited", `${visited}/${all.length}` + (current ? ` · ~/${pathOf(current).map(n => n.name).join("/")}` : ""));
+    };
+    show();
+    tick = () => {
+      if (current) state(current);
+      if (!frontier.length) { tick = null; clearInterval(timer); show(); return; }
+      current = bfs ? frontier.shift() : frontier.pop();
+      state(current, "now");
+      visited++;
+      sfx.node(pathOf(current).length - 1);
+      const children = bfs ? current.children : [...current.children].reverse();
+      children.forEach(c => { state(c, "queued"); frontier.push(c); });
+      show();
+    };
+    resume();
+  };
+
+  bar.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
+    mode = button.dataset.mode;
+    bar.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b === button));
+    play();
+  }));
+  document.getElementById("replay").addEventListener("click", play);
+
+  all.forEach(n => state(n, "todo"));
+  // chỉ chạy khi thấy từ 30% đồ thị trở lên; lần đầu đủ 30% thì bắt đầu, sau đó dừng / chạy tiếp
+  new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].intersectionRatio >= .299;
+    if (visible && !started) play(); else resume();
+  }, { threshold: [0, .3] }).observe(graph);
+})();
+</script>
+</body>
+</html>
