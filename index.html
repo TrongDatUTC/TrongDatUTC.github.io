@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- © 2026 Dat Nguyen (github.com/TrongDatUTC). All rights reserved. Không được sao chép hoặc dùng lại khi chưa được phép. -->
+<meta name="author" content="Dat Nguyen">
+<meta name="copyright" content="© 2026 Dat Nguyen. All rights reserved.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dat Nguyen — Portfolio</title>
 <style>
@@ -91,6 +94,7 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 .branches>li>.n{justify-self:start;font-weight:600}
 .leaves{position:relative;display:flex;flex-wrap:wrap;gap:8px;padding-left:24px}
 .leaves::before{content:"";position:absolute;left:0;top:15px;width:24px;border-top:1px solid #ffffff2e}
+.copyright{margin-top:24px;color:var(--muted);font-size:13px}
 .contact{display:flex;flex-wrap:wrap;gap:12px;margin-top:40px}
 .contact a{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:10px;background:#111216;
   color:var(--foreground);font:14px/1.4 var(--mono);text-decoration:none;overflow-wrap:anywhere;transition:border-color .2s,color .2s}
@@ -358,6 +362,7 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
     <a href="mailto:trongdat.utc@gmail.com">trongdat.utc@gmail.com</a>
     <a href="https://github.com/TrongDatUTC" target="_blank" rel="noopener">github.com/TrongDatUTC ↗</a>
   </div>
+  <p class="copyright rise">© 2026 Dat Nguyen. All rights reserved.</p>
 </section>
 </main>
 
@@ -441,7 +446,7 @@ const sfx = (() => {
     land: i => { tone(note(i), { length: .16, level: .11, type: "triangle" }); tone(2600, { length: .015, level: .03, type: "square" }); },
     wipe: (opening, seconds) => {
       const low = 250, high = 3200, half = seconds / 2;
-      hiss(opening ? low : high, opening ? high : low, half, .12);
+      if (opening) hiss(low, high, half, .12); // quay về thì bỏ tiếng "thụp" này
       stream(half * .8, .05, .016);
       stream(half * .9, .045, .016, half);
       tone(opening ? 660 : 440, { length: .25, level: .07, delay: seconds - .15 });
@@ -477,7 +482,7 @@ const sfx = (() => {
     const el = e.target.closest?.(HOT);
     if (e.pointerType === "mouse" && el && !el.contains(e.relatedTarget)) api.hover();
   });
-  addEventListener("click", e => { const el = e.target.closest?.("a, button"); if (el && el !== button && el.id !== "back") api.click(); });
+  addEventListener("click", e => { const el = e.target.closest?.("a, button"); if (el && el !== button && el.id !== "back") api.click(); }); // cd .. chỉ có tiếng chuyển cảnh
   return api;
 })();
 </script>
@@ -1238,7 +1243,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     const text = opening ? decoder(document.querySelectorAll(DETAIL_TEXT), true) : decoder(itemText, false);
 
     document.body.append(cv);
-    if (opening) sfx.wipe(opening, END / 1000); // quay về (cd ..) thì im
+    sfx.wipe(opening, END / 1000);
 
     // t chạy 0→1: nửa đầu khối cũ rời đi, nửa sau khối mới bay về
     function draw(t) {
