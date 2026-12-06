@@ -137,26 +137,11 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 
 /* mô phỏng thuật toán nằm ngay dưới tên và mô tả của dự án đang trỏ */
 .col{position:relative;height:100%;min-height:0;min-width:0}
-.demo{margin:4px 0 0 40px;opacity:var(--o,0);display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-rows:auto auto auto auto;column-gap:32px;align-content:start}
+.demo{margin:4px 0 0 40px;max-width:820px;opacity:var(--o,0);display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
 .demo>*{grid-column:1;min-width:0}
-.demo>.demo-title,.demo>.demo-note{grid-column:1/-1}
 .demo canvas{margin-top:12px!important;max-width:100%!important;height:min(var(--tall),var(--anim-max,var(--tall)))!important}
-.demo>.steps{grid-column:2;grid-row:3/5;margin-top:12px}
 .demo>.back{justify-self:start}
-/* các bước của thuật toán: bước đang chạy thì sáng */
-.steps{list-style:none;counter-reset:step;margin-top:16px;max-width:60ch}
-.steps li{counter-increment:step;display:grid;grid-template-columns:24px minmax(0,1fr);padding:6px 0 6px 10px;border-left:2px solid var(--line);font-size:13px;line-height:1.55;color:var(--muted)}
-.steps li::before{content:counter(step);font-family:var(--mono)}
-.steps li.now{border-left-color:var(--accent);color:var(--foreground)}
-.steps li.now::before{color:var(--accent)}
-@media (max-width:1080px){
-  .demo{grid-template-columns:minmax(0,1fr)}
-  .demo>.steps{grid-column:1;grid-row:auto;margin-top:0}
-  .demo .steps li:not(.now){display:none}
-}
 .demo .back{padding:8px 0}
-.demo-title{font:13px/1.5 var(--mono);color:var(--accent)}
-.demo-note{font:12px/1.5 var(--mono);color:var(--muted)}
 
 /* Chi tiết dự án: màn riêng, cây bên trái, nội dung nút đang chọn bên phải */
 .detail{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:24px}
@@ -164,6 +149,18 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 .detail-in{max-width:960px;margin:0 auto;padding:24px 0 64px}
 .back{background:none;border:0;color:var(--muted);font:14px/1 var(--mono);cursor:pointer;padding:12px 0}
 .back:hover{color:var(--foreground)}
+canvas.sim{cursor:pointer;outline:none;touch-action:pan-y}
+canvas.sim:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+canvas.sim.halted{filter:grayscale(.85) contrast(1.1) brightness(.88)}
+canvas.sim.glitch{animation:glitch .2s steps(2,end)}
+@keyframes glitch{
+  0%{transform:translateX(-5px) skewX(-2deg);filter:drop-shadow(5px 0 0 #ff2d55aa) drop-shadow(-5px 0 0 #22d3eeaa)}
+  35%{transform:translate(6px,-1px);filter:drop-shadow(-4px 0 0 #ff2d55aa) drop-shadow(4px 0 0 #22d3eeaa) saturate(2)}
+  70%{transform:translateX(-2px) skewX(1deg);filter:drop-shadow(3px 0 0 #ff2d55aa) drop-shadow(-3px 0 0 #22d3eeaa)}
+  100%{transform:none}
+}
+.sim-bar{display:flex;gap:20px;align-items:center}
+.sim-bar .back{padding:8px 0}
 .back:focus-visible,.tree button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .detail h2{font-size:clamp(28px,5vw,44px);line-height:1.2;margin:24px 0 8px}
 .detail time{font:13px/1 var(--mono);color:var(--accent)}
@@ -261,7 +258,6 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 .wipe{position:fixed;inset:0;width:100%;height:100%;z-index:20}
 @media (max-width:720px){
   .pin{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:8px;padding-top:32px}
-  .demo-note{display:none}
   .detail-grid{grid-template-columns:1fr;gap:24px}
   .tree-nav{position:static;max-height:none}
   .track>li{top:11%}
@@ -286,7 +282,6 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
   .cue{margin-top:16px;gap:6px}
   .pin h2{margin-bottom:8px}
   .when{min-height:36px}
-  .demo-note{display:none}
   .track>li{top:11%}
   .track strong{font-size:18px}
   .track .more{font-size:13px;line-height:1.45;margin-top:4px}
@@ -397,7 +392,7 @@ const sfx = (() => {
   const NOTES = [0, 2, 4, 7, 9]; // ngũ cung: các tiếng chồng nhau vẫn không chói
   const note = i => 440 * 2 ** ((NOTES[i % 5] + 12 * Math.floor(i / 5)) / 12);
   const button = document.getElementById("sound");
-  let on = true, ctx, out, noise, hovered = 0;
+  let on = true, ctx, out, noise, brown, hovered = 0;
   try { on = localStorage.getItem("sound") !== "off"; } catch {}
 
   // trình duyệt chỉ cho phát tiếng sau khi người xem bấm hoặc gõ phím
@@ -412,6 +407,9 @@ const sfx = (() => {
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      brown = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); // nhiễu nâu: dồn về tần thấp, nghe như tiếng gầm
+      const b = brown.getChannelData(0); let last = 0;
+      for (let i = 0; i < b.length; i++) b[i] = (last = (last + .02 * (Math.random() * 2 - 1)) / 1.02) * 3.5;
     }
     return ctx.resume();
   };
@@ -467,8 +465,32 @@ const sfx = (() => {
     node: depth => tone(note(8 - depth * 2), { length: .07, level: .06 }),
     step: i => tone(note(5 + i), { length: .05, level: .08, type: "triangle" }),
     crash: () => { tone(220, { to: 70, length: .35, level: .12, type: "sawtooth" }); tone(207, { to: 66, length: .35, level: .08, type: "square" }); },
-    thrust: () => hiss(140, 90, .28, .16),
+    // tiếng động cơ: MỘT tiếng gầm liên tục (nhiễu nâu trầm + tiếng xì khí xả), gain lên xuống theo đúng cảnh phóng
+    engine: seconds => {
+      const at = ctx.currentTime;
+      const layer = (buffer, type, f0, f1, f2, q, peak) => {
+        const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = buffer; src.loop = true; f.type = type; f.Q.value = q;
+        f.frequency.setValueAtTime(f0, at);
+        f.frequency.linearRampToValueAtTime(f1, at + seconds * .6);
+        f.frequency.linearRampToValueAtTime(f2, at + seconds);
+        const v = g.gain; // đánh lửa → dâng lên → lướt qua tách tầng → tầng hai → tắt dần
+        v.setValueAtTime(0, at);
+        v.linearRampToValueAtTime(peak * .35, at + seconds * .08);
+        v.linearRampToValueAtTime(peak, at + seconds * .5);
+        v.linearRampToValueAtTime(peak * .3, at + seconds * .68);
+        v.linearRampToValueAtTime(peak * .8, at + seconds * .74);
+        v.linearRampToValueAtTime(0, at + seconds);
+        src.connect(f); f.connect(g); g.connect(out);
+        src.start(at); src.stop(at + seconds + .05);
+      };
+      layer(brown, "lowpass", 90, 260, 140, .7, 1.6);   // gầm sâu
+      layer(noise, "bandpass", 500, 1100, 700, .5, .14);  // tiếng xì khí xả
+    },
     stroke: (height, side) => tone(note(Math.round((height + 1) * 4) + 3), { length: .16, level: .06, type: "triangle", pan: side }),
+    // tiếng băng tua dừng: tần số rơi tự do + một nhịp nhiễu; resume thì ngược lại
+    halt: () => { tone(520, { to: 38, length: .32, level: .09, type: "sawtooth" }); hiss(3000, 200, .16, .08); },
+    resume: () => { tone(60, { to: 880, length: .18, level: .07, type: "sawtooth" }); hiss(300, 3200, .12, .05); },
     blip: () => tone(1175, { to: 1568, length: .07, level: .04 }),
     click: () => tone(1400, { to: 500, length: .05, level: .09, type: "triangle" }),
     hover: () => { if (performance.now() - hovered > 60) { hovered = performance.now(); tone(2200, { length: .02, level: .025 }); } }
@@ -1035,9 +1057,9 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
 
   function draw(pos) {
     const items = [...track.children], on = Math.round(pos);
-    // hình co theo chỗ còn trống dưới mô tả (màn hẹp chừa thêm cho bước đang chạy)
+    // hình co theo chỗ còn trống dưới mô tả
     items.forEach(li => li.lastChild.style.setProperty("--anim-max",
-      Math.max(110, track.offsetHeight - li.offsetTop - li.firstChild.offsetHeight - (innerWidth > 1080 ? 100 : 220)) + "px"));
+      Math.max(110, track.offsetHeight - li.offsetTop - li.firstChild.offsetHeight - (innerWidth > 1080 ? 40 : 60)) + "px"));
     const tops = [];
     items.reduce((y, li) => (tops.push(y), y + li.offsetHeight + 32), 0);
     const a = Math.floor(pos), b = Math.min(last, a + 1), scrolled = tops[a] + (tops[b] - tops[a]) * (pos - a);
@@ -1230,8 +1252,8 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     const parts = on ? [item, demo] : [item];
     const others = [work.querySelector(".pin > div"), ...[...track.children].flatMap(el => [el.firstChild, el.lastChild]).filter(el => !parts.includes(el))];
     const itemText = [...item.querySelectorAll(on ? "small, strong, .more" : "small, strong"),
-      ...(on ? demo.querySelectorAll(".demo-title, .demo-note, .steps span, .back") : [])];
-    const source = sample(itemText, w, h, on ? demo.querySelectorAll("canvas, .steps li") : []);
+      ...(on ? demo.querySelectorAll(".back") : [])];
+    const source = sample(itemText, w, h, on ? demo.querySelectorAll("canvas") : []);
     const target = sample(document.querySelectorAll(DETAIL_TEXT), w, h);
     const boxes = parts.map(el => {
       const r = el.getBoundingClientRect();
@@ -1298,7 +1320,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     };
 
     // lượt về: hình mô phỏng và đường kẻ không giải mã từng kí tự được, nên lộ dần từ trái qua cùng đợt giải mã
-    const drawn = !opening && on ? [...demo.querySelectorAll("canvas, .steps li")].map(el => {
+    const drawn = !opening && on ? [...demo.querySelectorAll("canvas")].map(el => {
       const r = el.getBoundingClientRect();
       return { el, left: r.left, width: r.width, scale: r.width / el.offsetWidth || 1 };
     }) : [];
@@ -1521,6 +1543,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
         g.globalAlpha = .45; circle(x, y, r + 6, k.accent); g.globalAlpha = 1; // khí quyển
       };
       const flame = (x, y, len) => {
+        if (k.hold) return; // đang HOLD: động cơ tắt
         const f = len * (1 + .18 * Math.sin(t * 37));
         path([[x - 9, y], [x, y + f], [x + 9, y]], k.accent);
         path([[x - 4, y], [x, y + f * .55], [x + 4, y]], k.accent, k.accent);
@@ -1625,42 +1648,103 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     }
   };
 
-  // các bước hiện cạnh hình: [giây bắt đầu, nội dung]; mốc giây phải khớp với ANIM
-  const STEPS = {
-    balance: { period: 12, list: [
-      [0, "Route: the account ID is the Kafka message key, so every transaction of one account lands in the same partition."],
-      [2.5, "Apply in order: one consumer reads each partition and applies amounts one at a time. The offset records how far it got."],
-      [5, "Failure: consumer B crashes. Partition 1 pauses while the other partitions keep going."],
-      [6.5, "Take over: consumer A picks up partition 1 and continues from the last committed offset."],
-      [9, "Idempotency: a transaction that was already applied is skipped, so a balance is never counted twice."] ] },
-    broker: { period: 7, list: [
-      [0, "Start at the broker who handled the customer. In this example the broker takes 70 of 100."],
-      [1.8, "Walk one level up the tree to the team and apply its rate: 15."],
-      [3, "Continue to the department: 10. Each level has its own configurable rate."],
-      [4.2, "Reach the root, the region: 5. The traversal stops here."],
-      [5.4, "Check the total: 70 + 15 + 10 + 5 = 100, never more than the original commission."] ] },
-    dating: { period: 10, list: [
-      [0, "A trade dated 20 Mar arrives for Broker X."],
-      [.8, "Pick the parent link where EffectiveFrom ≤ trade date ≤ EffectiveTo: Team A."],
-      [5, "Broker X moves. A new row starts on 01 Apr and the old row is closed, not overwritten."],
-      [5.8, "A trade dated 10 Apr goes to Team B, while March trades still count under Team A."] ] },
-    rocket: { period: 16, list: [
-      [0, "On the pad: the countdown ends and the engines ignite."],
-      [2, "Lift-off: the tower drops away, the sky turns to stars and the horizon starts to curve."],
-      [6, "Stage separation: the empty first stage falls away and the second stage lights."],
-      [8.8, "Through the cabin window: you look back at Earth as it gets smaller."] ] },
-    trace: { period: 6, list: [
-      [0, "Sample the pointer while you draw: its position and how fast it moves."],
-      [1.25, "Height picks the note: higher on the canvas means a higher pitch."],
-      [2.5, "Left to right sets the stereo position."],
-      [3.75, "Speed shapes the sound: fast strokes are louder and shorter, slow ones softer and longer."] ] },
-  };
 
   // chỉ phát tiếng cho hình đang nằm giữa màn
   const heard = el => {
     const r = el.getBoundingClientRect(), middle = r.top + r.height / 2;
     return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8;
   };
+  // ——— khi bấm dừng: mỗi hình dừng theo đúng cách của thuật toán của nó; trả về nhãn cho khung SIGSTOP ———
+  const pad2 = n => String(n).padStart(2, "0");
+  const traceHead = (w, t) => { // đầu bút của hình "trace": vị trí, nốt, pan, tốc độ (cùng công thức với ANIM.trace và CUE.trace)
+    const H = 210, u = Math.min(1, (t % 6) / 5);
+    const at = q => { const e = q + Math.sin(q * Math.PI * 4) * .06; return [14 + e * (w - 28), H / 2 + Math.sin(e * Math.PI * 3) * H * .36 + 8, e]; };
+    const [x, y, e] = at(u), p = at(Math.max(0, u - .02));
+    const speed = Math.min(1, Math.hypot(x - p[0], y - p[1]) / (w * .04));
+    const height = -Math.sin(e * Math.PI * 3), side = Math.max(-1, Math.min(1, e * 2 - 1));
+    const i = Math.round((height + 1) * 4) + 3, semi = [0, 2, 4, 7, 9][i % 5] + 12 * Math.floor(i / 5);
+    const name = ["A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#"][semi % 12] + (4 + Math.floor((semi + 9) / 12));
+    return { x, y, speed, height, side, name };
+  };
+  const HALT = {
+    // chặn consumer đang chạy: các message sau nó dồn lại thành lag
+    balance(g, w, t, k) {
+      const T = t % 12;
+      let lagAll = 0;
+      for (let r = 0; r < 3; r++) {
+        const y = 56 + r * 82, at = r === 1 ? (T < 5 ? T : T < 6.5 ? 5 : T - 1.5) : T;
+        const lag = 6 - Math.min(6, Math.floor(at / 1.5));
+        lagAll += lag;
+        if (r !== 1) { k.text("lag " + lag, w, y + 28, k.muted, "right"); continue; }
+        g.save(); g.strokeStyle = k.accent; g.lineWidth = 1; g.setLineDash([4, 4]); g.strokeRect(.5, y - 40, w - 1, 78); g.restore();
+        k.text("lag " + lag + " · pid 4217", w, y + 28, k.accent, "right");
+      }
+      return `SIGSTOP consumer ${T < 5 ? "B" : "A"} · lag ${lagAll}`;
+    },
+    // breakpoint ở nút đang xử lý: các nút khác mờ đi, biến cục bộ hiện ở bên trái, → là step over
+    broker(g, w, t, k) {
+      const T = t % 7, x = w / 2, names = ["Region", "Department", "Team", "Broker"], share = [5, 10, 15, 70];
+      const on = i => T > .6 + (3 - i) * 1.2;
+      let cur = -1; for (let i = 0; i < 4; i++) if (on(i)) { cur = i; break; }
+      let paid = 0; share.forEach((v, i) => { if (on(i)) paid += v; });
+      for (let i = 0; i < 4; i++) {
+        const y = 36 + i * 66;
+        if (i === cur) {
+          g.globalAlpha = .16; g.fillStyle = k.accent; g.fillRect(x - 70, y - 22, 140, 44); g.globalAlpha = 1;
+          g.strokeStyle = k.accent; g.lineWidth = 2; g.strokeRect(x - 69, y - 21, 138, 42);
+          g.fillStyle = k.accent; g.beginPath(); g.moveTo(x + 80, y - 6); g.lineTo(x + 92, y); g.lineTo(x + 80, y + 6); g.fill(); // mũi tên dòng đang dừng
+        } else { g.globalAlpha = .6; g.fillStyle = k.bg; g.fillRect(x - 70, y - 22, 140, 44); g.globalAlpha = 1; }
+      }
+      k.text("locals", 6, 16, k.muted);
+      if (cur >= 0) {
+        k.text("lvl = " + cur, 6, 34, k.fg); k.text("share = " + share[cur], 6, 50, k.fg); k.text("left = " + (100 - paid), 6, 66, k.fg);
+      } else k.text("idle", 6, 34, k.muted);
+      return cur >= 0 ? `breakpoint · ${names[cur]}` : "breakpoint · idle";
+    },
+    // du hành thời gian: trục thời gian với con trỏ as-of, kéo chuột để tua
+    dating(g, w, t, k) {
+      const T = t % 10, y = 280, x0 = 10, x1 = w - 10, cx = x0 + (x1 - x0) * T / 10;
+      k.line(x0, y, x1, y, k.muted);
+      k.line(w / 2, y - 7, w / 2, y + 7, k.fg);
+      k.text("01 Jan", x0, y + 13, k.muted, "left", 10); k.text("01 Apr", w / 2, y + 13, k.fg, "center", 10);
+      [w * .25, w * .75].forEach(mx => { g.fillStyle = k.muted; g.beginPath(); g.arc(mx, y, 3, 0, 7); g.fill(); });
+      g.globalAlpha = .12; g.fillStyle = k.accent; g.fillRect(x0, y - 4, cx - x0, 8); g.globalAlpha = 1;
+      k.line(cx, y - 12, cx, y + 8, k.accent);
+      g.fillStyle = k.accent; g.beginPath(); g.moveTo(cx - 5, y - 12); g.lineTo(cx + 5, y - 12); g.lineTo(cx, y - 6); g.fill();
+      return `as of ${T >= 5 ? "10 Apr" : "20 Mar"} · kéo ↔`;
+    },
+    // mission control: động cơ tắt (flame ẩn trong ANIM), khung ngắm, đồng hồ T± đứng yên
+    rocket(g, w, t, k) {
+      const T = t % 16, c = T - 2, a = Math.abs(c), L = 16;
+      [[22, 44, 1, 1], [w - 22, 44, -1, 1], [22, 304, 1, -1], [w - 22, 304, -1, -1]].forEach(([x, y, dx, dy]) => {
+        g.strokeStyle = k.accent; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x + dx * L, y); g.lineTo(x, y); g.lineTo(x, y + dy * L); g.stroke();
+      });
+      return `T${c < 0 ? "-" : "+"}${pad2(Math.floor(a / 60))}:${pad2(Math.floor(a % 60))} · HOLD`;
+    },
+    // nhạc cụ: giữ nốt, đường ngắm tại đầu bút, kéo chuột để tua nét vẽ
+    trace(g, w, t, k) {
+      const h = traceHead(w, t);
+      g.save(); g.globalAlpha = .5; g.setLineDash([3, 4]);
+      k.line(h.x, 0, h.x, 226, k.accent); k.line(0, h.y, w, h.y, k.accent);
+      g.restore();
+      g.strokeStyle = k.accent; g.lineWidth = 1; g.strokeRect(h.x - 8.5, h.y - 8.5, 17, 17);
+      return `${h.name} · pan ${h.side < 0 ? "−" : "+"}${Math.abs(h.side).toFixed(1)} · vel ${h.speed.toFixed(2)} ↔`;
+    }
+  };
+  // mốc để nút step / phím → nhảy tới: [chu kỳ, các mốc trong chu kỳ]; hình không có mốc thì bước theo STEP_DT
+  const EVENTS = {
+    balance: [12, [1.5, 3, 4.5, 5, 6.5, 7.5, 9, 10.5]],
+    broker: [7, [.6, 1.8, 3, 4.2]],
+    dating: [10, [.8, 2.4, 5, 5.8, 7.4]],
+    rocket: [16, [.8, 2, 4.5, 6, 7, 8.2, 10.8, 13]]
+  };
+  const STEP_DT = { trace: .12 };
+  const SCRUB = { // kéo chuột ngang: toạ độ x (0..w) → thời điểm trong chu kỳ
+    dating: (x, w) => Math.min(9.99, Math.max(0, (x - 10) / (w - 20) * 10)),
+    trace: (x, w) => Math.min(1, Math.max(0, (x - 14) / (w - 28))) * 5
+  };
+  const PERIOD = { dating: 10, trace: 6 };
+
   // mốc "at" (giây, lặp theo "period") có nằm giữa khung trước và khung này không
   const crossed = (a, b, period, at = 0) => Math.floor((a - at) / period) < Math.floor((b - at) / period);
   const CUE = {
@@ -1677,7 +1761,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     },
     rocket(a, b) {
       const T = b % 16;
-      if (crossed(a, b, .2) && ((T > .8 && T < 6) || (T > 6.5 && T < 8.8))) sfx.thrust();
+      if (crossed(a, b, 16, .8)) sfx.engine(8);
       if (crossed(a, b, 16, 6)) { sfx.click(); sfx.send(); }
       if (crossed(a, b, 16, 8.8)) sfx.lock();
     },
@@ -1691,19 +1775,19 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
 
   function drawAnim(host, kind, label) {
     const cv = document.createElement("canvas"), btn = document.createElement("button");
-    const H = { balance: 260, broker: 295, dating: 275, rocket: 340, trace: 330 }[kind];
-    cv.style.cssText = `display:block;width:100%;max-width:560px;height:min(${H}px,var(--anim-max,${H}px));margin-top:24px`;
+    const H = { balance: 260, broker: 295, dating: 300, rocket: 340, trace: 330 }[kind];
+    cv.style.cssText = `display:block;width:100%;height:min(${H}px,var(--anim-max,${H}px));margin-top:24px`;
     cv.setAttribute("role", "img");
     cv.setAttribute("aria-label", "Animation: " + label);
-    btn.type = "button"; btn.className = "back"; btn.textContent = "pause";
+    btn.type = "button"; btn.className = "back";
+    const nextBtn = document.createElement("button"); // bước từng khung khi đang dừng
+    nextBtn.type = "button"; nextBtn.className = "back"; nextBtn.textContent = "step ▸"; nextBtn.hidden = true;
+    nextBtn.setAttribute("aria-label", "Step one frame");
+    const bar = document.createElement("div"); bar.className = "sim-bar";
+    cv.classList.add("sim");
     host.append(cv);
-    if (!still.matches) host.append(btn);
+    if (!still.matches) { bar.append(btn, nextBtn); host.append(bar); cv.tabIndex = 0; }
     cv.style.setProperty("--tall", H * 1.7 + "px"); // cỡ tối đa của hình ngoài danh sách
-    const steps = STEPS[kind], list = document.createElement("ol");
-    list.className = "steps";
-    list.append(...steps.list.map(([, text]) => { const li = document.createElement("li"), span = document.createElement("span"); span.textContent = text; li.append(span); return li; }));
-    host.append(list);
-    let current = -1;
     const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
     const g = cv.getContext("2d");
     const k = {
@@ -1715,22 +1799,92 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     };
     // giảm chuyển động: chỉ vẽ một khung tiêu biểu
     let t = still.matches ? { balance: 7, broker: 4.5, dating: 2, rocket: 13, trace: 4.9 }[kind] : 0, before = performance.now(), paused = false;
-    btn.addEventListener("click", () => { paused = !paused; btn.textContent = paused ? "play" : "pause"; });
+    // dừng kiểu tín hiệu terminal: SIGSTOP / SIGCONT; click vào hình hoặc Space cũng được, → bước một khung
+    const glitch = () => { cv.classList.remove("glitch"); void cv.offsetWidth; cv.classList.add("glitch"); };
+    cv.addEventListener("animationend", () => cv.classList.remove("glitch"));
+    const refresh = () => {
+      btn.textContent = paused ? "fg" : "kill -STOP";
+      btn.setAttribute("aria-label", paused ? "Resume animation" : "Pause animation");
+      nextBtn.hidden = !paused;
+    };
+    let countdown = 0, lastDigit = 0, lastW = 340, lastScrub = 0;
+    const toggle = () => {
+      const resuming = paused;
+      paused = !paused;
+      cv.classList.toggle("halted", paused);
+      glitch(); refresh();
+      sfx[paused ? "halt" : "resume"]();
+      if (resuming && kind === "rocket") { countdown = performance.now() + 1500; lastDigit = 0; } // 3 · 2 · 1 rồi mới bay tiếp
+      if (paused && kind === "trace") { const h = traceHead(lastW, t); setTimeout(() => sfx.stroke(h.height, h.side), 120); } // giữ lại nốt đang ngân
+    };
+    const step = () => {
+      if (!paused) return;
+      const from = t, ev = EVENTS[kind];
+      if (ev) {
+        const [period, list] = ev, base = Math.floor(t / period) * period;
+        t = [...list.map(e => base + e), ...list.map(e => base + period + e)].find(e => e > t + .001) + .01;
+      } else t += STEP_DT[kind] || 1 / 30;
+      if (heard(cv)) CUE[kind](from, t);
+      sfx.click();
+    };
+    // kéo chuột để tua (dating, trace); chạm không kéo thì bật tắt dừng
+    let down = null;
+    const toLogicalX = e => { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * lastW; };
+    cv.addEventListener("pointerdown", e => { down = { x: e.clientX, moved: false }; cv.setPointerCapture?.(e.pointerId); });
+    cv.addEventListener("pointermove", e => {
+      if (!down || !SCRUB[kind]) return;
+      if (!down.moved && Math.abs(e.clientX - down.x) < 5) return;
+      if (!down.moved) { down.moved = true; if (!paused) toggle(); }
+      const period = PERIOD[kind], base = Math.floor(t / period) * period;
+      t = base + SCRUB[kind](toLogicalX(e), lastW);
+      if (kind === "trace" && performance.now() - lastScrub > 60) { lastScrub = performance.now(); const h = traceHead(lastW, t); sfx.stroke(h.height, h.side); }
+    });
+    const release = () => { if (down && !down.moved) toggle(); down = null; };
+    cv.addEventListener("pointerup", release);
+    cv.addEventListener("pointercancel", () => { down = null; });
+    refresh();
+    btn.addEventListener("click", toggle);
+    nextBtn.addEventListener("click", step);
+    cv.addEventListener("keydown", e => {
+      if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); }
+      else if (e.key === "ArrowRight" && paused) { e.preventDefault(); step(); }
+    });
     const frame = now => {
       if (!cv.isConnected) return; // đổi nút khác thì dừng vòng lặp
       const from = t, hidden = cv.closest("[inert]"); // đang mở chi tiết thì hình ngoài đứng yên
-      if (!paused && !hidden && !still.matches) t += Math.min(.1, Math.max(0, now - before) / 1000);
+      const counting = countdown && now < countdown; // rocket: đếm ngược trước khi bay tiếp
+      if (!counting) countdown = 0;
+      if (!paused && !counting && !hidden && !still.matches) t += Math.min(.1, Math.max(0, now - before) / 1000);
+      k.hold = paused || !!counting;
       if (t > from && heard(cv)) CUE[kind](from, t);
       before = now;
-      const step = steps.list.filter(([from]) => from <= t % steps.period).length - 1;
-      if (step !== current) { current = step; [...list.children].forEach((li, i) => li.classList.toggle("now", i === step)); }
       const cw = cv.clientWidth, ch = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       if (cw && ch) {
         const scale = Math.min(ch / H, cw / 340), w = cw / scale; // phóng hoặc thu cả hình; 340 là bề rộng tối thiểu để chữ không đè nhau
         if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
         g.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
         g.clearRect(0, 0, w, H);
+        lastW = w;
         ANIM[kind](g, w, t, k);
+        if (counting) {
+          const digit = Math.ceil((countdown - now) / 500);
+          if (digit !== lastDigit) { lastDigit = digit; sfx.click(); }
+          g.save(); g.globalAlpha = .55; g.fillStyle = k.bg; g.fillRect(0, 0, w, H); g.globalAlpha = 1;
+          k.text(String(digit), w / 2, H / 2, k.accent, "center", 64);
+          g.restore();
+        }
+        if (paused) { // scanline + nhãn tiến trình bị dừng, con trỏ nhấp nháy
+          g.save();
+          g.fillStyle = "#00000030";
+          for (let y = 0; y < H; y += 3) g.fillRect(0, y, w, 1);
+          const text = HALT[kind](g, w, t, k);
+          g.font = `11px ${v("--mono")}`;
+          const tw = g.measureText(text).width, bx = w - tw - 40;
+          k.box(bx, 6, tw + 32, 22, "#0b0c0fe6", k.accent);
+          k.text(text, bx + 10, 17, k.accent);
+          if (now % 1000 < 500) { g.fillStyle = k.accent; g.fillRect(bx + 10 + tw + 4, 11, 6, 12); }
+          g.restore();
+        }
       }
       requestAnimationFrame(frame);
     };
@@ -1742,7 +1896,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
   PROJECTS.forEach((p, i) => {
     const host = track.children[i].lastChild, node = findAnim(p.tree || TREE);
     if (!node) return;
-    host.innerHTML = `<p class="demo-title">${node.title}</p><p class="demo-note">${node.anim === "rocket" ? "Concept sketch, not game footage." : "Illustration with made-up values."}</p>`;
+    host.textContent = "";
     drawAnim(host, node.anim, node.title);
   });
   draw(pos); // xếp lại theo chiều cao các hình vừa gắn
