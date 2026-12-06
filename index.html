@@ -204,10 +204,22 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 .sound:hover{color:var(--foreground)}
 .sound[aria-pressed="true"]{color:var(--accent)}
 .sound:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* ô đã tìm ra bị khoá: bốn góc kẹp vào */
+.hold{position:fixed;z-index:2;pointer-events:none;
+  background:
+    linear-gradient(var(--accent),var(--accent)) 0 0/8px 1px,linear-gradient(var(--accent),var(--accent)) 0 0/1px 8px,
+    linear-gradient(var(--accent),var(--accent)) 100% 0/8px 1px,linear-gradient(var(--accent),var(--accent)) 100% 0/1px 8px,
+    linear-gradient(var(--accent),var(--accent)) 0 100%/8px 1px,linear-gradient(var(--accent),var(--accent)) 0 100%/1px 8px,
+    linear-gradient(var(--accent),var(--accent)) 100% 100%/8px 1px,linear-gradient(var(--accent),var(--accent)) 100% 100%/1px 8px;
+  background-repeat:no-repeat}
 /* màn chờ: pipeline khởi động; một cú bấm để trình duyệt cho phát tiếng trước khi intro chạy */
-.gate{position:fixed;inset:0;z-index:35;display:flex;overflow:auto;padding:24px 16px calc(24px + 14vh);background:#0b0c0fe6;transition:opacity .25s}
+.gate{position:fixed;inset:0;z-index:35;display:flex;overflow:auto;padding:24px 16px calc(24px + 14vh);background:#0b0c0fe6}
 .gate[hidden]{display:none}
-.gate.leave{opacity:0;pointer-events:none}
+.gate.leave{pointer-events:none}
+/* bấm run: đốm sáng chạy qua năm tầng, rồi tầng Deploy mở thành cổng hình thoi để chui vào trong */
+.pulse,.portal{position:fixed;left:0;top:0;z-index:36;pointer-events:none}
+.pulse{width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--foreground);box-shadow:0 0 14px 5px var(--accent)}
+.portal{border:1px solid var(--accent);box-shadow:0 0 24px #ffb45480,inset 0 0 24px #ffb45466}
 .console{width:100%;max-width:760px;margin:auto;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;font-family:var(--mono)}
 .pipe{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;margin:0 0 20px}
 .pipe li{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px}
@@ -654,6 +666,21 @@ const tween = (duration, step) => new Promise(done => {
 
 const randomPoint = () => at(ALPHABET[Math.floor(Math.random() * ALPHABET.length)]);
 
+// khung khoá quanh ô vừa tìm ra
+function lockCell(letter) {
+  const r = matrix.getBoundingClientRect(), p = at(letter), size = L.bit * MAG * 3;
+  const el = document.createElement("span");
+  el.className = "hold";
+  el.setAttribute("aria-hidden", "true");
+  el.style.cssText = `left:${r.left + p.x - size / 2}px;top:${r.top + p.y - size / 2}px;width:${size}px;height:${size}px`;
+  document.body.append(el);
+  el.animate([{ opacity: 0, scale: 1.7 }, { opacity: 1, scale: .94, offset: .75 }, { opacity: 1, scale: 1 }], { duration: 220, easing: "ease-out" });
+  return el;
+}
+
+// mở khoá: khung nới ra rồi tan
+const unlockCell = el => el.animate({ opacity: 0, scale: 1.25 }, { duration: 300, fill: "forwards" }).finished.then(() => el.remove());
+
 // tìm cả cụm cùng lúc: mỗi chữ một thấu kính, lượn qua một điểm ngẫu nhiên rồi cùng chốt
 async function findWord(chars) {
   const targets = [...new Set(chars)]; // chữ lặp (N) dùng chung một thấu kính
@@ -669,8 +696,10 @@ async function findWord(chars) {
     paint();
   });
   sfx.lock();
+  const holds = targets.map(c => lockCell(c));
   await tween(160, t => { paths.forEach(({ lens }) => lens.lit = t); paint(); });
   await sleep(HOLD);
+  return holds;
 }
 
 const release = () => tween(300, t => {
@@ -767,6 +796,50 @@ const finish = () => {
   document.documentElement.classList.remove("locked");
 };
 
+// đốm sáng chạy dọc đường nối, tới tầng nào thì tầng đó loé lên (đo tại chỗ nên đúng cả khi pipeline dựng dọc)
+async function deploy(gate) {
+  const nodes = [...gate.querySelectorAll(".pipe i")];
+  const points = nodes.map(n => {
+    const r = n.getBoundingClientRect();
+    return `translate(${r.left + r.width / 2}px,${r.top + r.height / 2}px) `;
+  });
+  const dot = document.createElement("span");
+  dot.className = "pulse";
+  document.body.append(dot);
+  const STEP = 80;
+  dot.animate(points.map(transform => ({ transform })), { duration: STEP * (nodes.length - 1), fill: "forwards" });
+  for (const [i, node] of nodes.entries()) {
+    sfx.node(4 - i);
+    node.animate([{ scale: 1.8, background: "#fff", boxShadow: "0 0 24px 8px #ffb454" }, { scale: 1 }], { duration: 300, easing: "ease-out" });
+    await sleep(STEP);
+  }
+  dot.remove();
+  sfx.lock();
+}
+
+// khoét màn chờ một lỗ hình thoi từ tầng Deploy, to dần tới khi trùm cả màn; nội dung phóng to theo và mờ đi
+async function dive(gate) {
+  const node = gate.querySelector(".pipe li:last-child i").getBoundingClientRect();
+  const box = gate.querySelector(".console"), b = box.getBoundingClientRect();
+  const x = node.left + node.width / 2, y = node.top + node.height / 2;
+  // r là nửa đường chéo; lỗ trùm hết màn khi r vượt khoảng cách Manhattan tới góc xa nhất
+  const from = node.width / 2, to = Math.max(x, innerWidth - x) + Math.max(y, innerHeight - y) + 40;
+  const ring = document.createElement("span");
+  ring.className = "portal";
+  document.body.append(ring);
+  box.style.transformOrigin = `${x - b.left}px ${y - b.top}px`;
+  sfx.send();
+  await tween(750, t => {
+    const r = from + (to - from) * t ** 3, side = r * Math.SQRT2;
+    gate.style.clipPath = `polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,${x}px ${y - r}px,${x + r}px ${y}px,${x}px ${y + r}px,${x - r}px ${y}px,${x}px ${y - r}px)`;
+    ring.style.width = ring.style.height = side + "px";
+    ring.style.transform = `translate(${x - side / 2}px,${y - side / 2}px) rotate(45deg)`;
+    box.style.transform = `scale(${1 + t * t * .6})`;
+    box.style.opacity = 1 - Math.min(1, t * 1.4);
+  });
+  ring.remove();
+}
+
 // chờ người xem chọn vào có tiếng hay không
 const enter = () => new Promise(done => {
   const gate = $("gate"), blocked = [document.querySelector("main"), $("sound")];
@@ -778,12 +851,9 @@ const enter = () => new Promise(done => {
     chosen = true;
     // máy không phát được tiếng thì vẫn vào, không đợi mãi
     await Promise.race([sfx.set(sound), sleep(300)]);
-    if (sound) { // dữ liệu chạy một lượt qua năm tầng
-      for (let i = 0; i < 5; i++) { sfx.node(4 - i); await sleep(70); }
-      sfx.lock();
-    }
+    await deploy(gate);
     gate.classList.add("leave");
-    await sleep(250);
+    await dive(gate);
     gate.hidden = true;
     blocked.forEach(el => el.inert = false);
     done();
@@ -844,12 +914,12 @@ async function run() {
   await sleep(150);
   let at0 = 0;
   for (const word of NAME) {
-    await findWord(word);
+    const holds = await findWord(word);
     const wordSlots = slots.slice(at0, at0 += word.length);
     const flights = wordSlots.map((slot, i) =>
       sleep(i * STAGGER).then(() => fly(slot.textContent, slot, FLIGHT)));
     // kính giữ sáng tới khi chữ cuối cụm rời đi
-    const released = sleep((wordSlots.length - 1) * STAGGER).then(release);
+    const released = sleep((wordSlots.length - 1) * STAGGER).then(() => { holds.forEach(unlockCell); return release(); });
     await Promise.all([...flights, released]); // cụm này xong mới tìm cụm kế
   }
   await sleep(250);
@@ -1312,6 +1382,8 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     if (!e.target.closest(".tree")) picked = "";
   }, { passive: true }));
 
+  let reading = ""; // mục đang đọc ở lần cuộn trước
+
   // hiện các phần đã cuộn tới, và đánh dấu nút đang đọc
   function reveal() {
     const box = $("detail");
@@ -1331,6 +1403,13 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
       const all = [...$("node").querySelectorAll(".node")];
       all.forEach(sec => sec.classList.add("seen"));
       current = picked || all[all.length - 1].dataset.path;
+    }
+    // quay lại mục đã đọc (cuộn lên hay xuống lại) cũng có tiếng; lần đầu thì tiếng lúc hiện ra ở trên đã đủ
+    const now = [...$("node").querySelectorAll(".node")].find(sec => sec.dataset.path === current);
+    if (now) {
+      if (current !== reading && now.dataset.read) sfx.blip();
+      now.dataset.read = "1";
+      reading = current;
     }
     buttons.forEach(b => {
       b.classList.toggle("on-path", current.startsWith(b.dataset.path));
