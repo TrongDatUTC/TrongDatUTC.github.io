@@ -477,7 +477,7 @@ const sfx = (() => {
     const el = e.target.closest?.(HOT);
     if (e.pointerType === "mouse" && el && !el.contains(e.relatedTarget)) api.hover();
   });
-  addEventListener("click", e => { const el = e.target.closest?.("a, button"); if (el && el !== button) api.click(); });
+  addEventListener("click", e => { const el = e.target.closest?.("a, button"); if (el && el !== button && el.id !== "back") api.click(); });
   return api;
 })();
 </script>
@@ -1238,7 +1238,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
     const text = opening ? decoder(document.querySelectorAll(DETAIL_TEXT), true) : decoder(itemText, false);
 
     document.body.append(cv);
-    sfx.wipe(opening, END / 1000);
+    if (opening) sfx.wipe(opening, END / 1000); // quay về (cd ..) thì im
 
     // t chạy 0→1: nửa đầu khối cũ rời đi, nửa sau khối mới bay về
     function draw(t) {
