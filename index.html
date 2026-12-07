@@ -135,6 +135,36 @@ h1{display:flex;flex-wrap:wrap;justify-content:center;column-gap:.4em;font-size:
 .track li.on .more{opacity:1}
 .track>li>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
+/* lời mời mở chi tiết: một dòng lệnh dạng nút, chỉ hiện ở dự án đang trỏ */
+.peek{display:flex;align-items:center;gap:12px;width:max-content;max-width:100%;margin-top:14px;padding:10px 14px;border:1px solid #ffb45455;border-radius:8px;background:#ffb4540d;
+  font:14px/1.2 var(--mono);color:var(--accent);white-space:nowrap;opacity:0;transition:opacity .3s,border-color .2s,background .2s,box-shadow .2s,transform .2s}
+.track li.on .peek{opacity:1}
+.track li.on .peek.go{animation:peekPulse 2.4s ease-in-out infinite} /* thở nhẹ để mắt bắt được, kể cả khi chưa hover */
+.peek .cmd{display:inline-block;transition:text-shadow .2s}
+.peek .cmd::after{content:"";display:inline-block;width:.55em;height:1em;margin-left:3px;vertical-align:-.15em;background:var(--accent);animation:peekBlink 1.05s steps(1) infinite}
+.peek .key{display:none;padding:1px 7px;border:1px solid #ffb4546e;border-radius:4px;font-size:11px;color:var(--accent);opacity:0;transition:opacity .3s}
+.peek .arr{font-size:16px;opacity:0;transform:translateX(-6px);transition:opacity .3s,transform .2s}
+.peek.go .arr{opacity:.85;transform:none}
+@media (hover:hover) and (pointer:fine){.peek.go .key{display:inline-block;opacity:1}}
+/* rê chuột hoặc focus bàn phím: nút sáng viền, đổ glow, nhích sang phải, mũi tên chạy theo */
+.track li.on>button:hover .peek,.track li.on>button:focus-visible .peek{border-color:var(--accent);background:#ffb45424;box-shadow:0 0 26px #ffb45466;transform:translateX(4px);animation:none}
+.track li.on>button:hover .arr,.track li.on>button:focus-visible .arr{opacity:1;transform:translateX(5px)}
+.track li.on>button:hover .cmd{text-shadow:0 0 12px var(--accent)}
+.track li.on>button:hover strong{color:var(--accent)}
+.track li.on>button:hover::before{box-shadow:0 0 22px 2px var(--accent)}
+.track li.on>button:active .peek{transform:translateX(4px) scale(.97)}
+.track strong{transition:color .2s}
+@keyframes peekBlink{50%{opacity:0}}
+@keyframes peekPulse{0%,100%{box-shadow:0 0 0 0 #ffb45400}50%{box-shadow:0 0 18px 1px #ffb45440;border-color:#ffb454aa}}
+@media (prefers-reduced-motion:reduce){.track li.on .peek.go{animation:none}}
+.tag{position:fixed;left:0;top:0;z-index:40;pointer-events:none;padding:4px 9px;font:12px/1.2 var(--mono);color:var(--bg);background:var(--accent);border-radius:4px;opacity:0;transition:opacity .15s;white-space:nowrap}
+.tag.show{opacity:1}
+.hint{position:fixed;left:16px;bottom:16px;z-index:35;max-width:calc(100vw - 32px);padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:6px;font:13px/1.4 var(--mono);color:var(--foreground);opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s;pointer-events:none}
+.hint.show{opacity:1;transform:none}
+.hint b{color:var(--accent);font-weight:400}
+@media (hover:hover) and (pointer:fine){.peek .key{display:none}.peek.go .key{display:inline-block}}
+@media (hover:none),(pointer:coarse){.peek .key{display:none!important}}
+
 /* mô phỏng thuật toán nằm ngay dưới tên và mô tả của dự án đang trỏ */
 .col{position:relative;height:100%;min-height:0;min-width:0}
 .demo{margin:4px 0 0 40px;max-width:820px;opacity:var(--o,0);display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
@@ -392,7 +422,7 @@ const sfx = (() => {
   const NOTES = [0, 2, 4, 7, 9]; // ngũ cung: các tiếng chồng nhau vẫn không chói
   const note = i => 440 * 2 ** ((NOTES[i % 5] + 12 * Math.floor(i / 5)) / 12);
   const button = document.getElementById("sound");
-  let on = true, ctx, out, noise, brown, hovered = 0;
+  let on = true, ctx, out, limit, noise, brown, hovered = 0;
   try { on = localStorage.getItem("sound") !== "off"; } catch {}
 
   // trình duyệt chỉ cho phát tiếng sau khi người xem bấm hoặc gõ phím
@@ -402,7 +432,7 @@ const sfx = (() => {
       if (!Audio) return Promise.resolve();
       ctx = new Audio();
       out = ctx.createGain(); out.gain.value = VOLUME;
-      const limit = ctx.createDynamicsCompressor(); // nhiều tiếng chồng nhau thì không bị rè
+      limit = ctx.createDynamicsCompressor(); // nhiều tiếng chồng nhau thì không bị rè
       out.connect(limit); limit.connect(ctx.destination);
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = noise.getChannelData(0);
@@ -495,6 +525,14 @@ const sfx = (() => {
     click: () => tone(1400, { to: 500, length: .05, level: .09, type: "triangle" }),
     hover: () => { if (performance.now() - hovered > 60) { hovered = performance.now(); tone(2200, { length: .02, level: .025 }); } }
   };
+  // cắt ngay mọi tiếng đang ngân (động cơ, chuỗi tích...): nhánh âm cũ tắt nhanh rồi bỏ, tiếng sau đi qua nhánh mới
+  const hush = () => {
+    if (!ctx || !out) return;
+    const old = out, at = ctx.currentTime;
+    out = ctx.createGain(); out.gain.value = VOLUME; out.connect(limit);
+    old.gain.cancelScheduledValues(at); old.gain.setValueAtTime(old.gain.value, at); old.gain.linearRampToValueAtTime(0, at + .05);
+    setTimeout(() => old.disconnect(), 120);
+  };
   const api = Object.fromEntries(Object.entries(sounds).map(([name, play]) => [name, (...args) => { if (ready()) play(...args); }]));
 
   const set = value => {
@@ -509,6 +547,7 @@ const sfx = (() => {
   show();
   if (on) unlock(); // trình duyệt nào cho phép thì đoạn mở đầu có tiếng luôn
   api.set = set;
+  api.hush = hush;
   button.addEventListener("click", () => set(!on).then(api.lock));
   ["pointerdown", "keydown"].forEach(type => addEventListener(type, () => { if (on) unlock(); }, { capture: true, passive: true }));
   const HOT = "a, button, .graph .n";
@@ -1028,7 +1067,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
 
   PROJECTS.forEach((p, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<button type="button"><small>[${i}] · ${label(p.date)}</small><strong>${p.title}</strong><span class="more">${p.text}</span></button><div class="demo"></div>`;
+    li.innerHTML = `<button type="button"><small>[${i}] · ${label(p.date)}</small><strong>${p.title}</strong><span class="more">${p.text}</span><span class="peek" aria-hidden="true"><span class="cmd"></span><span class="key">↵ Enter</span><span class="arr">→</span></span></button><div class="demo"></div>`;
     li.firstChild.addEventListener("click", () => window.openProject(i));
     // đi bằng Tab thì danh sách cuộn theo
     li.firstChild.addEventListener("focus", () => {
@@ -1055,6 +1094,8 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
   };
   const target = () => still.matches ? Math.round(raw()) : raw();
 
+  const fine = matchMedia("(hover:hover) and (pointer:fine)");
+  const peeks = new WeakMap();
   function draw(pos) {
     const items = [...track.children], on = Math.round(pos);
     // hình co theo chỗ còn trống dưới mô tả
@@ -1069,6 +1110,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
       li.style.filter = `blur(${Math.min(2.5, off * .9)}px)`;
       li.style.opacity = Math.max(.2, 1 - off * .45);
       li.classList.toggle("on", i === on);
+      peek(li, i, i === on);
       // hình hiện dần khi dự án tiến tới, mờ dần khi rời đi; chỉ hình của dự án đang trỏ mới chạy
       demo.style.setProperty("--o", Math.min(1, Math.max(0, 1 - off * 1.4)));
       demo.inert = i !== on;
@@ -1122,6 +1164,70 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
   ["touchend", "touchcancel"].forEach(type => addEventListener(type, () => { touching = false; later(); }, { passive: true }));
   addEventListener("resize", () => { draw(pos); wake(); });
   draw(pos);
+
+  // ——— gợi ý còn chi tiết dự án: dòng lệnh, cây thu nhỏ, nhãn con trỏ, phím Enter, nhắc một lần ———
+  function peek(li, i, active) {
+    const el = li.querySelector(".peek"), st = peeks.get(li) || {};
+    peeks.set(li, st);
+    if (!active) {
+      if (st.on) { st.on = false; clearTimeout(st.t); el.classList.remove("go"); el.firstChild.textContent = ""; }
+      return;
+    }
+    if (st.on) return;
+    st.on = true;
+    const root = PROJECTS[i].tree || TREE;
+    const cmd = `$ open ./${root.name}`, out = el.firstChild;
+    out.style.minWidth = `calc(${cmd.length}ch + .55em + 3px)`; // giữ chỗ cho cả dòng, gõ tới đâu nút cũng không giãn
+    const finish = () => el.classList.add("go");
+    if (still.matches) { out.textContent = cmd; finish(); return; }
+    let n = 0;
+    const type = () => { out.textContent = cmd.slice(0, ++n); if (n < cmd.length) st.t = setTimeout(type, 28); else st.t = setTimeout(finish, 120); };
+    st.t = setTimeout(type, 250);
+  }
+
+  const used = () => { try { sessionStorage.setItem("opened", "1"); } catch {} };
+  const seen = () => { try { return sessionStorage.getItem("opened") || sessionStorage.getItem("hinted"); } catch { return false; } };
+  const blocked = () => document.querySelector("main").inert || document.documentElement.classList.contains("locked");
+  const inView = () => { const r = work.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight - 1; };
+
+  // nhãn [ open ↗ ] bám con trỏ chuột khi rê lên dự án đang trỏ
+  const tag = document.createElement("div");
+  tag.className = "tag"; tag.setAttribute("aria-hidden", "true"); tag.textContent = "[ open ↗ ]";
+  document.body.append(tag);
+  track.addEventListener("pointermove", e => {
+    const b = e.target.closest?.("li.on>button");
+    if (e.pointerType !== "mouse" || !b) return tag.classList.remove("show");
+    tag.style.transform = `translate(${e.clientX + 16}px,${e.clientY + 18}px)`;
+    tag.classList.add("show");
+  });
+  track.addEventListener("pointerleave", () => tag.classList.remove("show"));
+  track.addEventListener("click", used);
+
+  // Enter mở chi tiết dự án đang trỏ (khi chưa focus nút nào khác)
+  addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.repeat || e.defaultPrevented || e.target.closest?.("button, a, input, textarea, select, [contenteditable]")) return;
+    if (blocked() || !inView()) return;
+    used(); window.openProject(Math.round(pos));
+  });
+
+  // dừng ở một dự án quá 3 giây mà chưa mở gì thì nhắc đúng một lần
+  const note = document.createElement("div");
+  note.className = "hint"; note.setAttribute("role", "status");
+  document.body.append(note);
+  let waiting = 0, waitFor = -1;
+  setInterval(() => {
+    const on = Math.round(pos);
+    if (seen() || blocked() || !inView()) { waitFor = -1; clearTimeout(waiting); return; }
+    if (waitFor === on) return;
+    waitFor = on; clearTimeout(waiting);
+    waiting = setTimeout(() => {
+      if (seen() || blocked() || !inView() || Math.round(pos) !== on) return;
+      try { sessionStorage.setItem("hinted", "1"); } catch {}
+      note.innerHTML = fine.matches ? "<b>[hint]</b> press Enter to open project details" : "<b>[hint]</b> tap a project to open its details";
+      note.classList.add("show");
+      setTimeout(() => note.classList.remove("show"), 4500);
+    }, 3000);
+  }, 400);
 
   // ——— chuyển cảnh bằng bit 0 1 ———
   // Mở: cả khối dự án được bấm (tên, mô tả, mô phỏng, các bước) tách thành bit → bay sang phải, tụ vào một điểm ở rìa → tẽ ra từ điểm ở rìa trái, ghép thành chi tiết.
@@ -1652,7 +1758,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
   // chỉ phát tiếng cho hình đang nằm giữa màn
   const heard = el => {
     const r = el.getBoundingClientRect(), middle = r.top + r.height / 2;
-    return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8;
+    return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8 && !el.closest("[inert]");
   };
   // ——— khi bấm dừng: mỗi hình dừng theo đúng cách của thuật toán của nó; trả về nhãn cho khung SIGSTOP ———
   const pad2 = n => String(n).padStart(2, "0");
@@ -1849,6 +1955,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
       if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); }
       else if (e.key === "ArrowRight" && paused) { e.preventDefault(); step(); }
     });
+    let wasAudible = false;
     const frame = now => {
       if (!cv.isConnected) return; // đổi nút khác thì dừng vòng lặp
       const from = t, hidden = cv.closest("[inert]"); // đang mở chi tiết thì hình ngoài đứng yên
@@ -1856,7 +1963,10 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
       if (!counting) countdown = 0;
       if (!paused && !counting && !hidden && !still.matches) t += Math.min(.1, Math.max(0, now - before) / 1000);
       k.hold = paused || !!counting;
-      if (t > from && heard(cv)) CUE[kind](from, t);
+      const audible = heard(cv);
+      if (t > from && audible) CUE[kind](from, t);
+      if (wasAudible && !audible) sfx.hush(); // cuộn sang dự án khác thì tiếng của hình này tắt ngay
+      wasAudible = audible;
       before = now;
       const cw = cv.clientWidth, ch = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       if (cw && ch) {
