@@ -1758,7 +1758,7 @@ const STEP = 110; // cuộn bao nhiêu % chiều cao màn hình thì sang phần
   // chỉ phát tiếng cho hình đang nằm giữa màn
   const heard = el => {
     const r = el.getBoundingClientRect(), middle = r.top + r.height / 2;
-    return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8 && !el.closest("[inert]");
+    return r.height > 0 && middle > innerHeight * .2 && middle < innerHeight * .8;
   };
   // ——— khi bấm dừng: mỗi hình dừng theo đúng cách của thuật toán của nó; trả về nhãn cho khung SIGSTOP ———
   const pad2 = n => String(n).padStart(2, "0");
